@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resonance</title>
+<style>
+:root{--ink:#e8ecf4;--dim:#7d869b;--line:#232838;--panel:rgba(12,14,22,.82);--acc:#7df9e0;--acc2:#ff5fa8;
+--mono:"SF Mono",ui-monospace,Menlo,monospace;--sans:-apple-system,"SF Pro Text","Helvetica Neue",sans-serif}
+html,body{margin:0;height:100%;background:#07080c;overflow:hidden;font-family:var(--sans)}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#pane{position:fixed;top:12px;right:12px;width:320px;max-height:calc(100% - 24px);overflow:auto;border:1px solid var(--line);
+border-radius:6px;backdrop-filter:blur(18px) saturate(1.3);background:var(--panel);
+--tp-base-background-color:transparent;--tp-base-shadow-color:transparent;--tp-container-bg:rgba(255,255,255,.04);
+--tp-container-bg-hover:rgba(255,255,255,.08);--tp-container-bg-focus:rgba(255,255,255,.1);--tp-container-bg-active:rgba(255,255,255,.12);
+--tp-container-fg:var(--ink);--tp-label-fg:var(--dim);--tp-groove-fg:var(--line);--tp-input-bg:rgba(255,255,255,.05);
+--tp-input-fg:var(--acc);--tp-button-bg:rgba(125,249,224,.12);--tp-button-bg-hover:rgba(125,249,224,.22);--tp-button-fg:var(--acc);
+--tp-monitor-bg:rgba(0,0,0,.35);--tp-monitor-fg:var(--acc2)}
+#pane::-webkit-scrollbar{width:0}
+#pane .tp-lblv_l,#pane .tp-fldv_t,#pane .tp-tbiv_t,#pane .tp-rotv_t{font-family:var(--sans);letter-spacing:.01em}
+#pane .tp-txtv_i,#pane .tp-sldtxtv_t input,#pane .tp-lstv_t{font-family:var(--mono);font-size:11px}
+#tog{position:fixed;left:12px;bottom:10px;font:11px var(--mono);color:var(--acc);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:5px 8px;cursor:pointer}
+@media(max-width:600px){#pane{width:calc(100% - 24px);max-height:62%}#hint{display:none}}
+#hint{position:fixed;left:84px;bottom:14px;pointer-events:none;font:11px var(--mono);color:var(--dim);transition:opacity 1s}
+#drop{position:fixed;inset:0;display:none;place-items:center;font:500 20px var(--sans);color:var(--acc);
+background:rgba(7,8,12,.7);border:1px dashed var(--acc);margin:16px;z-index:9}
+</style></head><body>
+<canvas id="c"></canvas><div id="pane"></div>
+<button id="tog">Panel</button><div id="hint">H hide panel · F fullscreen · drop an image, video or audio file</div>
+<div id="drop">Drop image or video</div>
+<input type="file" id="file" accept="image/*,video/*" hidden><input type="file" id="afile" accept="audio/*" hidden><input type="file" id="bfile" accept="image/*,video/*" hidden><input type="file" id="pfile" accept=".json" hidden>
+<script type="module">
+import {Pane} from "./vendor/tweakpane.min.js";
+// ---------- state ----------
+const S={sub:0,bass:0,mid:0,high:0,level:0,beat:0,snare:0,off:0};
+const P={gain:2,release:.75,beatSens:1,agc:true,curve:1.6,react:1.5,trail:.6,trailZoom:.004,trailTwist:0,
+ hue:.55,bgPulse:.4,
+ pOn:true,pMode:0,count:160000,pSize:1.3,pSpeed:.3,pNoise:3,pSpread:1,pPush:.3,pHue:.62,pHue2:.9,pSat:1,pBright:.7,
+ mOn:true,mOpacity:1,mZoom:1,mDisp:.2,mSplit:.2,mPixel:0,mHue:0,
+ bOn:true,bOpacity:1,bZoom:1,bDisp:0,bSplit:0,bPixel:0,bHue:0};
+const BG={c:{r:7,g:8,b:12}};
+const COARSE=matchMedia('(pointer:coarse)').matches;
+const PRE=[{pHue:.62,pHue2:.9,pSat:1,pSize:1.3,pSpread:1,count:160000,pSpeed:.3,pBright:.7},
+{pHue:.66,pHue2:.88,pSat:.8,pSize:1.6,pSpread:.9,count:90000,pSpeed:.5,pBright:1},
+{pHue:.6,pHue2:.6,pSat:0,pSize:1.4,pSpread:1,count:120000,pSpeed:.5,pBright:.9},
+{pHue:.5,pHue2:.72,pSat:.9,pSize:1.2,pSpread:1,count:220000,pSpeed:.5,pBright:.7},
+{pHue:.58,pHue2:.95,pSat:.85,pSize:1.2,pSpread:1,count:170000,pSpeed:.4,pBright:.8},
+{pHue:.5,pHue2:.78,pSat:.9,pSize:1.2,pSpread:1,count:120000,pSpeed:.6,pBright:.9},
+{pHue:.55,pHue2:.85,pSat:.9,pSize:1.2,pSpread:1,count:120000,pSpeed:.5,pBright:.9},
+{pHue:.5,pHue2:.7,pSat:.7,pSize:1.2,pSpread:1,count:150000,pSpeed:.6,pBright:.8},
+{pHue:.02,pHue2:.12,pSat:1,pSize:1.2,pSpread:1,count:120000,pSpeed:.4,pBright:.9},
+{pHue:.52,pHue2:.6,pSat:.45,pSize:1.2,pSpread:1,count:120000,pSpeed:.4,pBright:.9}];
+if(COARSE)P.count=60000;
+const SRC={off:'off',sub:'sub',bass:'bass',mid:'mid',high:'high',level:'level',beat:'beat',snare:'snare'};
+const M={
+ hue:{src:'off',amt:.2},pSize:{src:'high',amt:.25},pPush:{src:'bass',amt:2.5},pSpread:{src:'bass',amt:.3},
+ pSpeed:{src:'level',amt:1.2},pNoise:{src:'mid',amt:1.5},pBright:{src:'snare',amt:.3},
+ mDisp:{src:'mid',amt:1},mSplit:{src:'high',amt:.8},mZoom:{src:'beat',amt:.2},bZoom:{src:'bass',amt:.1},bDisp:{src:'mid',amt:.5}};
+Object.values(M).forEach(m=>{m.sm=.4;m.cur=0});
+const eff=k=>P[k]+(M[k]?P.react*M[k].amt*M[k].cur:0);
+
+// ---------- audio ----------
+const ELECTRON=/Electron/.test(navigator.userAgent);
+let ac,an,bins,stream,srcNode,fileEl;
+const dev={id:'',list:{'Default input':''}};
+function wire(node,out){
+  if(srcNode)srcNode.disconnect();srcNode=node;
+  an=an||Object.assign(ac.createAnalyser(),{fftSize:2048,smoothingTimeConstant:.5});
+  node.connect(an);if(out)node.connect(ac.destination);bins=new Uint8Array(an.frequencyBinCount);
+}
+function halt(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(fileEl){fileEl.pause();fileEl=null}}
+async function useInput(id){
+  ac=ac||new AudioContext();halt();
+  stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,
+    echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2}});
+  wire(ac.createMediaStreamSource(stream));
+}
+async function useTab(){
+  try{ac=ac||new AudioContext();const st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+    if(!st.getAudioTracks().length){st.getTracks().forEach(t=>t.stop());alert('No audio was shared. Pick a browser tab and tick "Also share tab audio".');return}
+    halt();stream=st;wire(ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())))}catch(e){console.warn(e)}
+}
+function useFile(file){ac=ac||new AudioContext();ac.resume();halt();
+  fileEl=Object.assign(new Audio(URL.createObjectURL(file)),{loop:true});
+  wire(ac.createMediaElementSource(fileEl),true);fileEl.play()}
+async function listInputs(ask){
+  if(ask)try{await useInput(dev.id)}catch(e){console.warn(e)}
+  const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+  dev.list={'Default input':''};ds.forEach(d=>dev.list[d.label||d.deviceId.slice(0,8)||'Input '+ds.indexOf(d)]=d.deviceId);
+  return dev.list;
+}
+const band=(a,b)=>{const hz=ac.sampleRate/an.fftSize;let s=0,n=0;
+  for(let i=Math.floor(a/hz);i<=Math.min(Math.ceil(b/hz),bins.length-1);i++){s+=bins[i];n++}return n?s/n/255:0};
+const pk={sub:.12,bass:.12,mid:.12,high:.12},pv={b:0,s:0},fa={b:0,s:0};let lastB=0,lastS=0;
+function analyse(now){
+  if(!an)return;an.getByteFrequencyData(bins);
+  const raw={sub:band(20,60),bass:band(60,250),mid:band(250,2000),high:band(2000,12000)},n={};
+  for(const k in raw){pk[k]=Math.max(pk[k]*.9985,raw[k],.12);n[k]=P.agc?raw[k]/pk[k]:raw[k]*P.gain/2}
+  n.level=(n.sub+n.bass+n.mid+n.high)/4;
+  for(const k of['sub','bass','mid','high','level']){const x=Math.min(1,Math.pow(Math.min(1.2,n[k]),P.curve));
+    S[k]=x>S[k]?S[k]+(x-S[k])*.85:S[k]+(x-S[k])*(1-P.release)}
+  const hi=(n.mid+n.high)/2,fb=Math.max(0,n.bass-pv.b),fs=Math.max(0,hi-pv.s);pv.b=n.bass;pv.s=hi;
+  if(fb>.06+fa.b*P.beatSens*2&&now-lastB>110){S.beat=1;lastB=now}
+  if(fs>.06+fa.s*P.beatSens*2&&now-lastS>90){S.snare=1;lastS=now}
+  fa.b+=(fb-fa.b)*.1;fa.s+=(fs-fa.s)*.1;S.beat*=.88;S.snare*=.85;
+}
+
+// ---------- gl ----------
+const cv=document.getElementById('c'),gl=cv.getContext('webgl',{antialias:false,alpha:false});
+const prog=(v,f)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){
+  const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);
+  if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+  gl.linkProgram(p);return p};
+const U=(p,n)=>gl.getUniformLocation(p,n);
+const QV='attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0,1);}';
+const PAL='vec3 pal(float h){return .5+.5*cos(6.2832*(h+vec3(0.,.33,.67)));}';
+const HASH='float h1(float n){return fract(sin(n*127.1)*43758.5453);}float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}';
+const med=prog(QV,`precision mediump float;varying vec2 uv;uniform sampler2D tx;uniform float t,op,zoom,disp,split,pix,hue,ta,asp;${PAL}
+void main(){vec2 u=uv-.5;float r=ta/asp;u.x*=asp/ta>1.?1.:1.;
+u=asp>ta?vec2(u.x,u.y*ta/asp):vec2(u.x*asp/ta,u.y);u/=zoom;u+=.5;
+if(pix>1.)u=floor(u*pix)/pix;
+u+=disp*.05*vec2(sin(u.y*18.+t*2.),cos(u.x*18.+t*2.));
+vec2 o=vec2(split*.03,0.);
+vec3 c=vec3(texture2D(tx,u+o).r,texture2D(tx,u).g,texture2D(tx,u-o).b);
+c=mix(c,c*pal(hue+u.x),step(.001,hue));
+gl_FragColor=vec4(c,op);}`);
+const par=prog(`attribute float id;uniform float t,size,speed,noise,spread,push,dpr,asp,mode,cnt;varying float v,al;
+float h1(float n){n=fract(n*.1031);n*=n+33.33;n*=n+n;return fract(n);}
+vec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
+void main(){float a=h1(id),b=h1(id+7.),c=h1(id+19.),d=h1(id+31.);
+float k=t*speed,sz=1.;vec2 p;v=0.;al=1.;
+if(mode<.5){
+ p=(vec2(a,b)+vec2(c,d)-1.)*vec2(1.7,1.2)*spread;
+ for(int i=0;i<3;i++){float f=float(i)+1.;p+=.4/f*vec2(sin(p.y*noise*.5*f+k*f+1.7),cos(p.x*noise*.5*f-k*f));}
+ p+=normalize(p+.001)*push*.25*c;
+ float rg=1.-abs(sin(p.x*4.+2.*sin(p.y*3.+k))*sin(p.y*5.+2.*sin(p.x*2.-k)));
+ if(rg<.4+.4*d)p=vec2(9.);
+ v=smoothstep(-1.,1.,p.x+.4*sin(p.y*2.+k));al=.35+.65*d;sz=.4+c*c*1.6;if(c>.96){sz*=5.;al*=.15;}
+}else if(mode<1.5){
+ vec3 q=vec3(a,b,c)*2.-1.;q/=max(abs(q.x),max(abs(q.y),abs(q.z)))+1e-4;
+ q=floor(q*14.+.5)/14.+(vec3(a,b,c)-.5)*.02;
+ q+=(vec3(a,b,c)-.5)*smoothstep(.1,1.,q.x*.7+.6*d-.2)*(.15+push)*2.5;
+ v=smoothstep(-.1,.3,q.x+(d-.5)*.3);
+ q.xz=rot(q.xz,k*.6+.6);q.yz=rot(q.yz,.6+sin(k*.3)*.3);
+ float z=1./(2.6-q.z*.5);p=q.xy*z*spread*.9;sz=z*1.4;al=.5+.5*z;
+}else if(mode<2.5){
+ float R=48.,ring=mod(id,R),per=floor(cnt/R),j=floor(id/R);
+ float ang=j/per*6.2832,z=fract(ring/R-k*.08);
+ float rad=(.06+z*z*1.5)*spread*(1.+.05*noise*sin(ang*3.+z*9.-k*2.)+push*.15*sin(z*18.-t*5.));
+ ang+=z*2.+k*.3;p=vec2(cos(ang),sin(ang))*rad;
+ v=z;al=smoothstep(0.,.2,z)*(.4+.6*z);sz=.3+z*1.5;
+}else if(mode<3.5){
+ float ang=(floor(a*120.)+fract(a*120.)*.45+.27)/120.*6.2832,ray=h1(floor(a*120.));
+ float r=(.02+pow(b,.85)*(.3+1.2*ray*ray))*spread*(1.+push*.6+.12*sin(k*2.));
+ ang+=r*noise*.15+sin(r*6.-k)*.05;p=vec2(cos(ang),sin(ang))*r;
+ v=clamp(r/(1.3*spread),0.,1.);al=.3+.7*(1.-v)*c+.2*d;sz=.3+c*1.2;
+}else if(mode<4.5){
+ float arm=floor(a*3.)*2.0944,r=pow(b,.75)*1.25*spread*(1.+push*.12);
+ float ang=arm+r*3.2-k*.5*(1.3-r)+(c-.5)*.6*(.25+r);
+ p=rot(vec2(cos(ang),sin(ang))*r*vec2(1.,.6),.45)+(vec2(c,d)-.5)*.05;
+ v=clamp(r/(1.25*spread),0.,1.);al=.25+.75*(1.-v)*(1.-v)+.2*d;sz=.3+d*d*1.4+(1.-v)*.6;
+}else if(mode<5.5){
+ float G=floor(sqrt(cnt)),gx=mod(id,G)/G-.5,gz=floor(id/G)/G;
+ float dd=length(vec2(gx*2.,gz*2.-.3));
+ float y=(sin(dd*9.-t*3.)*.1*(.2+min(push,1.2))+sin(gx*7.+t*.8)*.03*noise*.3)*(1.-gz*.5);
+ float zd=.3+gz*2.4;p=vec2(gx*2.4*spread,y-.45)/zd*.8;p.y+=.2;
+ v=gz;al=(1.-gz*.55)*(.7+.3*sin(dd*9.-t*3.));sz=.25+.6/zd;
+}else if(mode<6.5){
+ float u=a*2.-1.,ph=b*6.2832,sr=sqrt(1.-u*u);
+ vec3 q=vec3(sr*cos(ph),u,sr*sin(ph));
+ float wv=sin(q.x*5.+k*2.)*sin(q.y*4.-k*1.5)*sin(q.z*6.+k);
+ q*=(1.+wv*(.1+push*.15)+step(.9,c)*push*.3*d)*.75*spread;
+ q.xz=rot(q.xz,k*.4);q.yz=rot(q.yz,.4);
+ float z=1./(2.8-q.z*.6);p=q.xy*z*2.4;v=.5+.5*wv;al=.35+.45*z;sz=.3+z*1.1;
+}else if(mode<7.5){
+ float h=pow(b,.8),rad=(.08+h*h*1.1)*spread*(1.+push*.12)*(.85+.3*c);
+ float ang=(floor(a*5.)+fract(a*5.)*.55)/5.*6.2832+h*7.-k*1.6*(1.2-h*.6);
+ vec3 q=vec3(cos(ang)*rad,(h-.5)*1.8,sin(ang)*rad);q.yz=rot(q.yz,.6);
+ float z=1./(2.8-q.z*.5);p=q.xy*z*2.2;v=h;al=.3+.7*h;sz=.3+d*.9;
+}else if(mode<8.5){
+ if(d>.82){p=vec2((a-.5)*1.7+sin(k+b*9.)*.1,fract(c+k*.07)*2.2-1.1);al=.35+.65*b;sz=.4+b*.8;v=.8;}
+ else{float th=a*12.566,lay=floor(b*7.)/7.+.03;
+  float rr=cos(2.5*th+k*.25)*(.25+lay*.85)*spread*(1.+push*.3*lay);
+  p=rot(vec2(cos(th),sin(th))*rr,k*.15)+(vec2(c,d)-.5)*.015;v=lay;al=.5+.5*lay;sz=.35+c*.7;}
+}else{
+ float ang=a*43.98+(b-.5)*.1,h=a,rad=(.12+h*.95)*spread*(1.+push*.1*sin(h*30.-k*3.));
+ vec3 q=vec3(cos(ang)*rad,(h-.5)*2.,sin(ang)*rad)+(vec3(b,c,d)-.5)*(.025+push*.04);
+ q.xz=rot(q.xz,k*.5);q.yz=rot(q.yz,.5);
+ float z=1./(2.8-q.z*.5);p=q.xy*z*2.2;v=h;al=.4+.6*z;sz=.3+z*.9+d*.4;
+}
+gl_PointSize=max(1.,size*dpr*sz);gl_Position=vec4(p.x/asp,p.y,0.,1.);}`,
+`precision highp float;varying float v,al;uniform float hue,hue2,sat,mode,bright;
+vec3 hsv(float h,float s){vec3 c=clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);return mix(vec3(1.),c,s);}
+void main(){vec2 q=gl_PointCoord-.5;float d=length(q)*2.;
+if(mode>.5&&mode<1.5)d=max(abs(q.x),abs(q.y))*1.9;
+if(d>1.)discard;
+gl_FragColor=vec4(hsv(mix(hue,hue2,v),sat)*al*bright*(1.-d*d)*(1.-d*d),1.);}`);
+const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const ids=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,ids);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(Array.from({length:300000},(_,i)=>i+1)),gl.STATIC_DRAW);
+const SL={b:{tex:gl.createTexture(),m:null,ta:1},m:{tex:gl.createTexture(),m:null,ta:1}};
+function setMedia(file,pre){const s=SL[pre],url=URL.createObjectURL(file);
+  if(file.type.startsWith('video')){const v=Object.assign(document.createElement('video'),{src:url,loop:true,muted:true,autoplay:true});
+    v.onloadeddata=()=>{s.ta=v.videoWidth/v.videoHeight;s.m=v;v.play()}}
+  else{const i=new Image();i.onload=()=>{s.ta=i.width/i.height;s.m=i;upload(s)};i.src=url}
+}
+function upload(s){gl.bindTexture(gl.TEXTURE_2D,s.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,s.m);
+  for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v)}
+function drawMedia(pre,t,asp){const s=SL[pre];if(!P[pre+'On']||!s.m)return;
+  if(s.m.tagName==='VIDEO'&&s.m.readyState>=2)upload(s);
+  gl.bindTexture(gl.TEXTURE_2D,s.tex);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.useProgram(med);
+  const f=(n,v)=>gl.uniform1f(U(med,n),v);
+  f('t',t);f('op',P[pre+'Opacity']);f('zoom',eff(pre+'Zoom'));f('disp',eff(pre+'Disp'));f('split',eff(pre+'Split'));
+  f('pix',P[pre+'Pixel']);f('hue',P[pre+'Hue']);f('ta',s.ta);f('asp',asp);gl.uniform1i(U(med,'tx'),0);drawQuad(med)}
+function drawQuad(p){gl.useProgram(p);const l=gl.getAttribLocation(p,'p');gl.bindBuffer(gl.ARRAY_BUFFER,quad);
+  gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(l)}
+const cpy=prog(QV,`precision mediump float;varying vec2 uv;uniform sampler2D tx;uniform float dec,zm,rot;
+void main(){vec2 u=uv-.5;float c=cos(rot),s=sin(rot);u=mat2(c,-s,s,c)*u/zm+.5;
+gl_FragColor=vec4(max(texture2D(tx,u).rgb*dec-.004,0.),1.);}`);
+let fbs=[],fw=0,fh=0,fi=0,phase=0,lastT=0;
+function mk(w,h){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+  const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);return{t,f}}
+function frame(ms){
+  const now=ms,t=ms/1000,dpr=Math.min(devicePixelRatio,2);
+  const w=innerWidth*dpr|0,h=innerHeight*dpr|0;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  gl.viewport(0,0,w,h);const asp=w/h;analyse(now);
+  for(const k in M){const m=M[k];m.cur+=(S[m.src]-m.cur)*(1-m.sm)}
+  const dt=Math.min(.05,(ms-lastT)/1000);lastT=ms;phase+=dt*eff('pSpeed');
+  const hue=eff('hue');
+  if(fw!==w||fh!==h){fbs=[mk(w,h),mk(w,h)];fw=w;fh=h}
+  const nx=fbs[1-fi],pvT=fbs[fi];
+  gl.bindFramebuffer(gl.FRAMEBUFFER,nx.f);gl.viewport(0,0,w,h);gl.disable(gl.BLEND);
+  gl.useProgram(cpy);gl.bindTexture(gl.TEXTURE_2D,pvT.t);
+  gl.uniform1f(U(cpy,'dec'),P.trail);gl.uniform1f(U(cpy,'zm'),1+P.trailZoom);gl.uniform1f(U(cpy,'rot'),P.trailTwist*.01);
+  drawQuad(cpy);
+  if(P.pOn){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.useProgram(par);
+    const f=(n,v)=>gl.uniform1f(U(par,n),v);
+    f('t',phase);f('size',Math.min(eff('pSize'),P.pSize*1.5+.2));f('speed',1);f('noise',eff('pNoise'));f('spread',eff('pSpread'));
+    f('push',eff('pPush'));f('dpr',dpr);f('asp',asp);f('hue',P.pHue+hue-P.hue);f('hue2',P.pHue2+hue-P.hue);f('sat',P.pSat);f('mode',P.pMode);f('cnt',P.count);f('bright',eff('pBright'));
+    const l=gl.getAttribLocation(par,'id');gl.bindBuffer(gl.ARRAY_BUFFER,ids);gl.enableVertexAttribArray(l);
+    gl.vertexAttribPointer(l,1,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,P.count)}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);fi=1-fi;
+  const bc=BG.c,pb=S.beat*P.bgPulse*.25;
+  gl.viewport(0,0,w,h);gl.clearColor(bc.r/255+pb,bc.g/255+pb,bc.b/255+pb,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.disable(gl.BLEND);
+  drawMedia('b',t,asp);drawMedia('m',t,asp);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.useProgram(cpy);gl.bindTexture(gl.TEXTURE_2D,fbs[fi].t);
+  gl.uniform1f(U(cpy,'dec'),1);gl.uniform1f(U(cpy,'zm'),1);gl.uniform1f(U(cpy,'rot'),0);drawQuad(cpy);
+  requestAnimationFrame(frame);
+}
+
+// ---------- ui ----------
+const pane=new Pane({container:document.getElementById('pane'),title:'Resonance'});
+const tabs=pane.addTab({pages:[{title:'Audio'},{title:'Visuals'},{title:'Map'}]});
+const [A,V,MP]=tabs.pages;
+Object.assign(tabs.element.querySelector('.tp-tbiv').parentElement.style,{position:'sticky',top:'0',zIndex:'5',background:'rgba(12,14,22,.96)'});
+let devBinding;
+async function buildDevices(ask){
+  const list=await listInputs(ask);if(devBinding)devBinding.dispose();
+  devBinding=A.addBinding(dev,'id',{label:'Input',options:list,index:0}).on('change',e=>useInput(e.value));
+}
+buildDevices(ELECTRON);
+A.addButton({title:'Enable / rescan inputs'}).on('click',()=>buildDevices(true));
+A.addButton({title:'Capture tab audio (Chrome / Edge)'}).on('click',useTab);
+A.addButton({title:'Play an audio file'}).on('click',()=>afile.click());
+A.addBinding(P,'agc',{label:'Auto gain'});A.addBinding(P,'gain',{label:'Manual gain',min:.5,max:8});
+A.addBinding(P,'curve',{label:'Contrast',min:.5,max:3});A.addBinding(P,'react',{label:'Reactivity',min:0,max:4});
+A.addBinding(P,'release',{label:'Release',min:.5,max:.98});
+A.addBinding(P,'beatSens',{label:'Hit threshold',min:.3,max:3});
+const mon=A.addFolder({title:'Signal'});
+['sub','bass','mid','high'].forEach(k=>mon.addBinding(S,k,{readonly:true,view:'graph',min:0,max:1,interval:30,label:k}));
+mon.addBinding(S,'beat',{readonly:true,interval:30,view:'graph',min:0,max:1,label:'kick'});mon.addBinding(S,'snare',{readonly:true,interval:30,view:'graph',min:0,max:1});
+const fl=V.addFolder({title:'Background color'});
+fl.addBinding(BG.c,'r',{label:'Red',min:0,max:255,step:1});fl.addBinding(BG.c,'g',{label:'Green',min:0,max:255,step:1});fl.addBinding(BG.c,'b',{label:'Blue',min:0,max:255,step:1});
+const bgp={p:''};fl.addBinding(bgp,'p',{label:'Preset',options:{'Choose…':'',Black:'0,0,0',Midnight:'7,8,12',Plum:'20,6,34','Deep teal':'2,14,18',White:'235,235,240'}}).on('change',e=>{if(e.value){const[r,g,b]=e.value.split(',').map(Number);Object.assign(BG.c,{r,g,b});pane.refresh()}});
+fl.addBinding(P,'bgPulse',{label:'Beat flash',min:0,max:1});
+const ft=V.addFolder({title:'Trails'});
+ft.addBinding(P,'trail',{label:'Persistence',min:0,max:.98});ft.addBinding(P,'trailZoom',{label:'Drift out',min:-.02,max:.03});ft.addBinding(P,'trailTwist',{label:'Twist',min:-3,max:3});
+const fb=V.addFolder({title:'Background media'});
+fb.addButton({title:'Load background image / video'}).on('click',()=>bfile.click());
+fb.addButton({title:'Remove background media'}).on('click',()=>{SL.b.m=null});
+fb.addBinding(P,'bOn',{label:'Enabled'});fb.addBinding(P,'bOpacity',{label:'Opacity',min:0,max:1});
+fb.addBinding(P,'bZoom',{label:'Zoom',min:.5,max:3});fb.addBinding(P,'bDisp',{label:'Displace',min:0,max:2});
+fb.addBinding(P,'bSplit',{label:'RGB split',min:0,max:2});fb.addBinding(P,'bPixel',{label:'Pixelate',min:0,max:200,step:1});
+fb.addBinding(P,'bHue',{label:'Tint',min:0,max:1});
+const fp=V.addFolder({title:'Particles'});
+fp.addBinding(P,'pOn',{label:'Enabled'});
+fp.addBinding(P,'pMode',{label:'Field',options:{'Nebula':0,'Voxel cube':1,'Dot tunnel':2,'Burst':3,'Galaxy':4,'Wave grid':5,'Sphere':6,'Cyclone':7,'Ember rose':8,'Glacier spiral':9}}).on('change',e=>{Object.assign(P,PRE[e.value]);if(COARSE)P.count=Math.min(P.count,60000);pane.refresh()});fp.addBinding(P,'count',{label:'Count',min:5000,max:300000,step:5000});
+fp.addBinding(P,'pSize',{label:'Size',min:1,max:12});fp.addBinding(P,'pSpeed',{label:'Speed',min:0,max:3});
+fp.addBinding(P,'pNoise',{label:'Turbulence',min:0,max:10});fp.addBinding(P,'pSpread',{label:'Spread',min:.2,max:2});
+fp.addBinding(P,'pPush',{label:'Burst',min:0,max:2});fp.addBinding(P,'pHue',{label:'Color A',min:0,max:1});fp.addBinding(P,'pHue2',{label:'Color B',min:0,max:1});
+fp.addBinding(P,'pSat',{label:'Saturation',min:0,max:1});fp.addBinding(P,'pBright',{label:'Brightness',min:0,max:3});
+const fm=V.addFolder({title:'Overlay media'});
+fm.addButton({title:'Load file'}).on('click',()=>file.click());
+fm.addBinding(P,'mOn',{label:'Enabled'});fm.addBinding(P,'mOpacity',{label:'Opacity',min:0,max:1});
+fm.addBinding(P,'mZoom',{label:'Zoom',min:.5,max:3});fm.addBinding(P,'mDisp',{label:'Displace',min:0,max:2});
+fm.addBinding(P,'mSplit',{label:'RGB split',min:0,max:2});fm.addBinding(P,'mPixel',{label:'Pixelate',min:0,max:200,step:1});
+fm.addBinding(P,'mHue',{label:'Tint',min:0,max:1});
+const names={hue:'Particle hue shift',pSize:'Particle size',pPush:'Particle drive',pSpread:'Particle spread',pSpeed:'Particle speed',pNoise:'Turbulence',pBright:'Particle brightness',mDisp:'Overlay displace',mSplit:'Overlay RGB split',mZoom:'Overlay zoom',bZoom:'BG media zoom',bDisp:'BG media displace'};
+for(const k in M){const f=MP.addFolder({title:names[k],expanded:false});
+  f.addBinding(M[k],'src',{label:'Source',options:SRC});f.addBinding(M[k],'amt',{label:'Amount',min:-6,max:6});f.addBinding(M[k],'sm',{label:'Smoothing',min:0,max:.95})}
+pane.addButton({title:'Save preset'}).on('click',()=>{
+  const a=Object.assign(document.createElement('a'),{download:'resonance-preset.json',
+  href:URL.createObjectURL(new Blob([JSON.stringify({P,M,BG:BG.c},null,1)]))});a.click()});
+pane.addButton({title:'Load preset'}).on('click',()=>pfile.click());
+
+// ---------- io ----------
+const file=document.getElementById('file'),pfile=document.getElementById('pfile'),drop=document.getElementById('drop');
+file.onchange=()=>file.files[0]&&setMedia(file.files[0],'m');
+const afile=document.getElementById('afile');afile.onchange=()=>afile.files[0]&&useFile(afile.files[0]);
+const bfile=document.getElementById('bfile');bfile.onchange=()=>bfile.files[0]&&setMedia(bfile.files[0],'b');
+pfile.onchange=async()=>{const j=JSON.parse(await pfile.files[0].text());Object.assign(P,j.P);if(j.BG)Object.assign(BG.c,j.BG);
+  for(const k in j.M)Object.assign(M[k],j.M[k]);pane.refresh()};
+addEventListener('dragover',e=>{e.preventDefault();drop.style.display='grid'});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.style.display='none'});
+addEventListener('drop',e=>{e.preventDefault();drop.style.display='none';const f=e.dataTransfer.files[0];f&&(f.type.startsWith('audio')?useFile(f):setMedia(f,'b'))});
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+  if(e.key==='h')document.getElementById('pane').style.display=document.getElementById('pane').style.display==='none'?'':'none';
+  if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+setTimeout(()=>document.getElementById('hint').style.opacity=0,8000);
+document.addEventListener('click',()=>ac&&ac.resume());
+document.getElementById('tog').onclick=()=>{const p=document.getElementById('pane');p.style.display=p.style.display==='none'?'':'none'};
+requestAnimationFrame(frame);
+</script></body></html>
