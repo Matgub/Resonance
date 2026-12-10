@@ -50,49 +50,54 @@ const P={hue:0,gain:2,release:.75,beatSens:1,agc:true,curve:1.6,react:1.5,
  pOn:true,pMode:0,pVar:0,count:160000,res:60,pSize:1.3,pSpeed:.3,pNoise:3,pSpread:1,pPush:.3,pHue:.62,pHue2:.9,pSat:1,pBright:.7,
  mOn:true,mOpacity:1,mZoom:1,mDisp:0,mSplit:0,mPixel:0,mHue:0,
  bOn:true,bOpacity:1,bZoom:1,bDisp:0,bSplit:0,bPixel:0,bHue:0,
- ssDiv:0,ssShuffle:false,pausePrev:false,incImg:true,autoAdv:false,gapSec:1.5,chMode:0,chDust:.12,bgMode:0,bg2r:30,bg2g:10,bg2b:60,lbl:true,rnd:0,rndVar:false};
+ ssDiv:0,ssShuffle:false,pausePrev:false,incImg:true,autoAdv:false,gapSec:1.5,chMode:0,chDust:.12,bgMode:0,bg2r:30,bg2g:10,bg2b:60,lbl:true,rnd:0,rndVar:false,rndMap:true};
 const SRC={off:'off',sub:'sub',bass:'bass',mid:'mid',high:'high',level:'level',beat:'beat',snare:'snare'};
 const M={
  hue:{src:'off',amt:.2},pSize:{src:'high',amt:.25},pPush:{src:'bass',amt:2.5},pSpread:{src:'bass',amt:.3},
  pSpeed:{src:'level',amt:1.2},pNoise:{src:'mid',amt:1.5},pBright:{src:'snare',amt:.3},
  mDisp:{src:'mid',amt:1},mSplit:{src:'high',amt:.8},mZoom:{src:'beat',amt:.2},bZoom:{src:'bass',amt:0},bDisp:{src:'mid',amt:.5}};
 Object.values(M).forEach(m=>{m.sm=.4;m.cur=0});
-const R={o:{},t:{},last:0},RK={pHue:.5,pHue2:.5,pSat:.3,pSize:.6,pSpeed:.5,pNoise:2.5,pSpread:.25,pPush:.5,pBright:.35,trail:.12,trailZoom:.008,trailTwist:1.2,hue:.5};
-const eff=k=>P[k]+(R.o[k]||0)+(M[k]?P.react*M[k].amt*M[k].cur:0),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const R={o:{},t:{},src:{},last:0},RK={pHue:.5,pHue2:.5,pSat:.3,pSize:.6,pSpeed:.5,pNoise:2.5,pSpread:.25,pPush:.5,pBright:.35,trail:.12,trailZoom:.008,trailTwist:1.2,hue:.5};
+const ma=k=>clamp(M[k].amt+(R.o['a_'+k]||0),-6,6),RKS=Object.keys(RK).concat(...Object.keys(M).map(k=>['a_'+k,'z_'+k])),KS=['sub','bass','mid','high','level','beat','snare'];
+const eff=k=>P[k]+(R.o[k]||0)+(M[k]?P.react*ma(k)*M[k].cur:0),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const BG={c:{r:0,g:0,b:0}};
 if(COARSE)P.count=60000;
 // ---------- fields ----------
 const D={pSize:1.2,pSpread:1,pSpeed:.5,pBright:.9,pSat:.9,pNoise:3,count:100000,pHue:.55,pHue2:.85};
 const HP=[[.55,.85],[.5,.72],[.08,.0],[.3,.55],[.75,.95],[.58,.65]];
-const mk=(l,m,vs,o={})=>vs.map((v,i)=>({n:l+' '+v,m,v,p:{...D,pHue:HP[i%6][0],pHue2:HP[i%6][1],...o}}));
+const mk=(l,m,vs,o={},nm)=>vs.map((v,i)=>({n:nm?l+' · '+nm[i]:l+' '+v,m,v,p:{...D,pHue:HP[i%6][0],pHue2:HP[i%6][1],...o}}));
 const GROUPS={
  'Particle fields':[
-  {n:'Nebula',m:0,v:0,p:{...D,pHue:.62,pHue2:.9,pSat:1,pSize:1.3,pSpeed:.3,pBright:.7,count:160000}},
+  {n:'Nebula',m:0,v:0,p:{...D,pHue:.62,pHue2:.9,pSat:1,pSize:1.6,pSpeed:.3,pBright:1.5,count:180000}},
   {n:'Voxel cube',m:1,v:0,p:{...D,pHue:.66,pHue2:.88,pSat:.8,pSize:1.6,count:90000,pBright:1}},
   {n:'Dot tunnel',m:2,v:0,p:{...D,pHue:.6,pHue2:.6,pSat:0,pSize:1.4,count:120000}},
   {n:'Galaxy',m:3,v:0,p:{...D,pHue:.58,pHue2:.95,pSat:.85,count:170000,pSpeed:.4,pBright:.8}},
   {n:'Wave grid',m:4,v:0,p:{...D,pHue:.5,pHue2:.78,count:120000,pSpeed:.6}},
   {n:'Sphere',m:5,v:0,p:{...D,pHue:.55,pHue2:.85,count:120000}}],
- 'Mesh grid':mk('Mesh grid',6,[3,5,8,9,13,15],{pBright:.7,pSize:1}),
- 'Equalizer rings':mk('Equalizer rings',7,[4,6]),
- 'Wave form':mk('Wave form',8,[5],{count:70000}),
- 'Textured sphere':mk('Textured sphere',9,[2,8,11],{pSat:.5}),
- 'Dot grid':mk('Dot grid',10,[2,3],{count:120000}),
- 'Particle dance':mk('Particle dance',11,[2,3]),
- 'Polar curves':mk('Polar curves',12,[1],{count:80000}),
- 'Light fall':mk('Light fall',13,[1,4],{count:24000,pBright:.6}),
- 'Classic spectrum':mk('Classic spectrum',14,[4]),
- 'Studio tools':[...mk('Studio tools',15,[1,2,11,12],{pSat:.6}),
-  ...[['Analyzer',21,.6,1.08,120000],['Spectrogram (log)',22,.72,1.05,170000],['Phase loops',23,.92,.5,130000],['Band scopes',24,.92,.5,110000]]
+ 'Mesh grid':mk('Mesh grid',6,[3,5,8,9,13,15],{pBright:.7,pSize:1},['Horizon','Ridge','Bulge','Wormhole','Orb','Terrain']),
+ 'Equalizer rings':mk('Equalizer rings',7,[4,6],{},['Ripples','Sunburst']),
+ 'Wave form':mk('Wave form',8,[5],{count:70000},['Ribbons']),
+ 'Textured sphere':mk('Textured sphere',9,[2,8,11],{pSat:.5},['Pearl','Glacier','Ember']),
+ 'Dot grid':mk('Dot grid',10,[2,3],{count:120000},['Bullseye','Skyline']),
+ 'Particle dance':mk('Particle dance',11,[2,3],{},['Vortex','Drift']),
+ 'Polar curves':mk('Polar curves',12,[1],{count:80000},['Rosette']),
+ 'Light fall':mk('Light fall',13,[1,4],{count:24000,pBright:.6},['Rain','Hyperspace']),
+ 'Classic spectrum':mk('Classic spectrum',14,[4],{},['Mirror']),
+ 'Studio tools':[...mk('Studio tools',15,[1,2,11,12],{pSat:.6},['Oscilloscope','Spectrogram','Lissajous','Band meters']),
+  ...[['Dashboard',21,.6,1.08,120000],['Heat map',22,.72,1.05,170000],['Phase loops',23,.92,.5,130000],['Band scopes',24,.92,.5,110000]]
   .map(([n,v,h1,h2,c])=>({n:'Studio tools · '+n,m:15,v,p:{...D,pHue:h1,pHue2:h2,pSat:.8,pSize:1.1,count:c,pBright:.9}}))],
- 'Chladni plate':[['Square plate',1,.5,.8],['Circular plate',2,.58,.85],['Rectangular plate',3,.08,.0],['Interference',4,.75,.95],['Hexagonal symmetry',5,.3,.55],['Quasicrystal',6,.62,.9]]
-  .map(([n,v,h1,h2])=>({n,m:16,v,p:{...D,pHue:h1,pHue2:h2,pSat:0,pSize:.95,count:140000,pSpeed:.5,pBright:.95,pSpread:1,pNoise:3}})),
- '80s silhouettes':[['Trio',1],['Solo',2],['Crowd',3]].map(([n,v])=>({n:'Silhouettes · '+n,m:17,v,p:{...D,pHue:.92,pHue2:.5,pSat:.85,pSize:1.2,count:130000,pSpread:1,pSpeed:.6,pBright:.95}})),
- 'Disco ball':[['Disco ball',1],['Disco ball · coarse',2]].map(([n,v])=>({n,m:18,v,p:{...D,pHue:.58,pHue2:.1,pSat:.3,pSize:1.2,count:170000,pSpread:1,pSpeed:.5,pBright:.95}})),
- 'Acid smiley':[['Acid smiley',1],['Smiley trio',2]].map(([n,v])=>({n,m:19,v,p:{...D,pHue:.15,pHue2:.1,pSat:1,pSize:1.1,count:120000,pSpread:1,pSpeed:.5,pBright:.9}}))};
+ 'Chladni plate':[['Square',1,.5,.8],['Circular',2,.58,.85],['Rectangular',3,.08,.0],['Interference',4,.75,.95],['Hexagonal',5,.3,.55],['Quasicrystal',6,.62,.9]]
+  .map(([n,v,h1,h2])=>({n:'Chladni plate · '+n,m:16,v,p:{...D,pHue:h1,pHue2:h2,pSat:0,pSize:.95,count:140000,pSpeed:.5,pBright:.95,pSpread:1,pNoise:3}})),
+ '80s silhouettes':[['Trio',1],['Solo',2],['Crowd',3]].map(([n,v])=>({n:'80s silhouettes · '+n,m:17,v,p:{...D,pHue:.92,pHue2:.5,pSat:.85,pSize:1.2,count:130000,pSpread:1,pSpeed:.6,pBright:.95}})),
+ 'Disco ball':[['Mirror ball',1],['Facets',2]].map(([n,v])=>({n:'Disco ball · '+n,m:18,v,p:{...D,pHue:.58,pHue2:.1,pSat:.3,pSize:1.2,count:170000,pSpread:1,pSpeed:.5,pBright:.95}})),
+ 'Acid smiley':[['Classic',1],['Trio',2]].map(([n,v])=>({n:'Acid smiley · '+n,m:19,v,p:{...D,pHue:.15,pHue2:.1,pSat:1,pSize:1.1,count:120000,pSpread:1,pSpeed:.5,pBright:.9}}))};
+{const tune=(g,i,o)=>Object.assign(GROUPS[g][i].p,o);
+ tune('Classic spectrum',0,{pSize:2,pBright:1.7,count:150000});tune('Dot grid',1,{pSize:1.8,pBright:1.7,pSat:.85});
+ tune('Studio tools',1,{pSize:2,pBright:1.8,count:200000});tune('Studio tools',3,{pSize:2.4,pBright:1.9,count:150000});
+ [4,5,6,7].forEach(i=>tune('Studio tools',i,{pSize:1.5,pBright:1.5}));tune('Studio tools',0,{pSize:1.5,pBright:1.3});tune('Studio tools',2,{pSize:1.4,pBright:1.3})}
 const sel={g:'Particle fields',i:0};
 // ---------- audio ----------
-let ac,an,bins,stream,srcNode,fileEl,td=new Uint8Array(2048),recD=null,bandN=null;
+let ac,an,recA,bins,stream,srcNode,fileEl,td=new Uint8Array(2048),recD=null,bandN=null;
 const BANDS=[[40,103],[103,268],[268,693],[693,1800],[1800,4600],[4600,12000]],bw=new Uint8Array(12*256).fill(128);
 function bandWave(){let gp=.003;const sr=ac.sampleRate;
   bandN.forEach(b=>{b.n.getFloatTimeDomainData(b.buf);let m=0;for(let i=1024;i<2048;i++){const v=Math.abs(b.buf[i]);if(v>m)m=v}b.pk=Math.max(b.pk*.995,m,.003);gp=Math.max(gp,b.pk)});
@@ -104,7 +109,7 @@ function wire(node,out){
   if(srcNode)srcNode.disconnect();srcNode=node;
   an=an||Object.assign(ac.createAnalyser(),{fftSize:2048,smoothingTimeConstant:.5});
   node.connect(an);if(out)node.connect(ac.destination);bins=new Uint8Array(an.frequencyBinCount);
-  recD=recD||ac.createMediaStreamDestination();node.connect(recD);
+  recD=recD||ac.createMediaStreamDestination();node.connect(recD);recA=recA||Object.assign(ac.createAnalyser(),{fftSize:32768});node.connect(recA);
   bandN=BANDS.map(([lo,hi])=>{const f=ac.createBiquadFilter(),n=ac.createAnalyser(),fc=Math.sqrt(lo*hi);f.type='bandpass';f.frequency.value=fc;f.Q.value=1.1;
     n.fftSize=2048;n.smoothingTimeConstant=0;node.connect(f);f.connect(n);return{n,buf:new Float32Array(2048),fc,pk:.01}});
 }
@@ -133,8 +138,15 @@ const band=(a,b)=>{const hz=ac.sampleRate/an.fftSize;let s=0,n=0;
   for(let i=Math.floor(a/hz);i<=Math.min(Math.ceil(b/hz),bins.length-1);i++){s+=bins[i];n++}return n?s/n/255:0};
 const pk={sub:.12,bass:.12,mid:.12,high:.12},pv={b:0,s:0},fa={b:0,s:0};let lastB=0,lastS=0,beatN=0,quiet=0,armed=false,lastA=0,spPk=.3;
 const fftRow=new Uint8Array(256),wvRow=new Uint8Array(256).fill(128),sm=new Float32Array(256),tmp=new Float32Array(256);
-function onKick(){S.beat=1;beatN++;const s=SL.b;if(P.rnd>0&&S.level>.04&&performance.now()-R.last>(10-8.5*P.rnd)*1000)rndStep(performance.now());
-  if(P.ssDiv&&s.items.length>1&&beatN%P.ssDiv===0)s.idx=P.ssShuffle?Math.floor(Math.random()*s.items.length):(s.idx+1)%s.items.length}
+let bp=.5,bpOK=0,lastK=0,bpMiss=0,ssT=0;
+function bpUpdate(n){if(lastK){let iv=(n-lastK)/1000;
+  if(iv>.2&&iv<2.6){let best=iv,bd=1e9;for(const m of[1,2,3,4]){const c=iv/m;if(c<.25||c>1.2)continue;const d=bpOK?Math.abs(c-bp):Math.abs(c-.5);if(d<bd){bd=d;best=c}}
+    if(!bpOK||Math.abs(best-bp)<bp*.3){bp=bpOK?bp*.85+best*.15:best;bpOK=1;bpMiss=0}else if(++bpMiss>5){bp=best;bpMiss=0}}}
+  lastK=n}
+function ssAdv(){const s=SL.b;if(s.items.length>1)s.idx=P.ssShuffle?Math.floor(Math.random()*s.items.length):(s.idx+1)%s.items.length}
+function onKick(){S.beat=1;beatN++;const s=SL.b;bpUpdate(performance.now());if(P.rnd>0&&S.level>.04&&performance.now()-R.last>(10-8.5*P.rnd)*1000)rndStep(performance.now());
+  if(P.ssDiv>=1){if(beatN%P.ssDiv===0)ssAdv()}
+  else if(P.ssDiv>0){ssAdv();ssT=performance.now()+bp*P.ssDiv*1000}}
 function analyse(now){
   if(!an)return;an.getByteFrequencyData(bins);an.getByteTimeDomainData(td);
   if(bandN&&P.pMode===15&&P.pVar>22.5)bandWave();
@@ -474,7 +486,7 @@ function drawMedia(pre,t,asp){const it=curItem(pre);if(!P[pre+'On']||!it||!it.m)
   if(it.m.tagName==='VIDEO'&&it.m.readyState>=2)upload(it);
   gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.useProgram(med);
   const f=(n,v)=>gl.uniform1f(U(med,n),v),dk=pre+'Disp',dm=M[dk];
-  f('t',t);f('op',P[pre+'Opacity']);f('zoom',eff(pre+'Zoom'));f('disp',P[dk]*(1+(dm?P.react*dm.amt*dm.cur:0)));f('split',eff(pre+'Split'));
+  f('t',t);f('op',P[pre+'Opacity']);f('zoom',eff(pre+'Zoom'));f('disp',P[dk]*(1+(dm?P.react*ma(dk)*dm.cur:0)));f('split',eff(pre+'Split'));
   f('pix',P[pre+'Pixel']);f('hue',P[pre+'Hue']);f('ta',it.ta);f('asp',asp);gl.uniform1i(U(med,'tx'),0);drawQuad(med)}
 function drawQuad(p){gl.useProgram(p);const l=gl.getAttribLocation(p,'p');gl.bindBuffer(gl.ARRAY_BUFFER,quad);
   gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(l)}
@@ -491,7 +503,7 @@ function sendState(){if(outOpen())outWin.postMessage({t:'s',P:{...P},M:minM(),BG
 function syncMedia(pre){if(!OUT&&outOpen())outWin.postMessage({t:'media',pre,files:SL[pre].items.map(i=>i.file)},'*')}
 addEventListener('message',e=>{const m=e.data;if(!m||!m.t)return;
   if(OUT){if(e.source!==window.opener)return;
-    if(m.t==='f'){Object.assign(S,m.S);fftRow.set(m.fft);wvRow.set(m.wv);SL.b.idx=m.bi;if(m.bw)bw.set(m.bw);if(m.R)Object.assign(R.o,m.R)}
+    if(m.t==='f'){Object.assign(S,m.S);fftRow.set(m.fft);wvRow.set(m.wv);SL.b.idx=m.bi;if(m.bw)bw.set(m.bw);if(m.R)Object.assign(R.o,m.R);if(m.RS)R.src=m.RS}
     else if(m.t==='s'){Object.assign(P,m.P);for(const k in m.M)Object.assign(M[k],m.M[k]);Object.assign(BG.c,m.BG)}
     else if(m.t==='media')loadFiles(m.files,m.pre,false)}
   else if(m.t==='hello'&&e.source===outWin){sendState();syncMedia('b');syncMedia('m')}});
@@ -541,12 +553,14 @@ function frame(ms){
   if(REC){w=REC.w;h=REC.h;dpr=h/innerHeight;fitCanvas()}
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   const asp=w/h;if(!OUT)analyse(ms);
-  for(const k in M){const m=M[k];m.cur+=(S[m.src]-m.cur)*(1-m.sm)}
+  for(const k in M){const m=M[k],sm=clamp(m.sm+(R.o['z_'+k]||0),0,.95);m.cur+=(S[R.src[k]||m.src]-m.cur)*(1-sm)}
   const dt=Math.min(.05,(ms-lastT)/1000);lastT=ms;
   if(!OUT){if(P.rnd>0&&S.level>.04&&ms-R.last>(10-8.5*P.rnd)*1600)rndStep(ms);
-    const kk=1-Math.exp(-dt*(P.rnd>0?1.5:3));for(const k in RK){const tg=P.rnd>0?(R.t[k]||0):0;R.o[k]=(R.o[k]||0)+(tg-(R.o[k]||0))*kk}}
+    const kk=1-Math.exp(-dt*(P.rnd>0?1.5:3));const mapOn=P.rnd>0&&P.rndMap;if(!mapOn)R.src={};
+    for(const k of RKS){const on=k[1]==='_'?mapOn:P.rnd>0,tg=on?(R.t[k]||0):0;R.o[k]=(R.o[k]||0)+(tg-(R.o[k]||0))*kk}}
+  if(!OUT&&P.ssDiv>0&&P.ssDiv<1&&S.level>.02&&ms>=ssT){ssAdv();const iv=bp*P.ssDiv*1000;ssT+=iv;if(ssT<ms)ssT=ms+iv}
   phase+=dt*Math.max(0,eff('pSpeed'));
-  if(!OUT&&outOpen())outWin.postMessage({t:'f',S:{sub:S.sub,bass:S.bass,mid:S.mid,high:S.high,level:S.level,beat:S.beat,snare:S.snare},fft:fftRow,wv:wvRow,bi:SL.b.idx,bw,R:R.o},'*');
+  if(!OUT&&outOpen())outWin.postMessage({t:'f',S:{sub:S.sub,bass:S.bass,mid:S.mid,high:S.high,level:S.level,beat:S.beat,snare:S.snare},fft:fftRow,wv:wvRow,bi:SL.b.idx,bw,R:R.o,RS:R.src},'*');
   pushSpec();
   if(!OUT&&!REC&&P.pausePrev&&outOpen()){gl.viewport(0,0,w,h);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)}
   else render(w,h,asp,t,dpr);
@@ -572,29 +586,34 @@ function drawLabels(x,w,h){const fs=Math.round(h*.0135);x.font=`500 ${fs}px "Jet
 // ---------- randomizer ----------
 function rndStep(now){R.last=now;const r=P.rnd;
   for(const k in RK)R.t[k]=Math.random()<.55+.4*r?(Math.random()*2-1)*RK[k]*r:(R.t[k]||0);
+  if(P.rndMap)for(const k in M){if(Math.random()<.55+.4*r){R.t['a_'+k]=(Math.random()*2-1)*Math.max(.3,Math.abs(M[k].amt))*1.5*r;R.t['z_'+k]=(Math.random()*2-1)*.35*r}
+    if(M[k].src!=='off'&&Math.random()<r*.35)R.src[k]=KS[Math.floor(Math.random()*KS.length)]}
   if(P.rndVar&&Math.random()<r*.6){const g=GROUPS[sel.g];sel.i=Math.floor(Math.random()*g.length);applyField()}}
 // ---------- video recording ----------
-const RC={ar:'16:9',len:30,q:1080,status:'Ready'};let REC=null,recTimer=0;
+const RC={ar:'16:9',len:30,q:1080,fmt:'auto',status:'Ready'};let REC=null,recTimer=0;
 function recSize(){const[a,b]=RC.ar.split(':').map(Number),q=RC.q;return a>=b?[Math.round(q*a/b/2)*2,q]:[q,Math.round(q*b/a/2)*2]}
 function fitCanvas(){const sc=Math.min(innerWidth/REC.w,innerHeight/REC.h);
   Object.assign(cv.style,{inset:'auto',left:'50%',top:'50%',width:REC.w*sc+'px',height:REC.h*sc+'px',transform:'translate(-50%,-50%)'})}
-const recMime=()=>['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>window.MediaRecorder&&!(RC.noMp4&&/mp4/.test(m))&&MediaRecorder.isTypeSupported(m))||'';
+const M4=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2'],WB=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+const recMime=()=>{const ok=m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m),l=RC.fmt==='webm'?WB:RC.fmt==='mp4'?M4:(RC.noMp4?WB:M4.concat(WB));return l.find(ok)||''};
 function recStart(){
   if(REC||OUT)return;if(!window.MediaRecorder){RC.status='Recording is not supported in this browser';return}
+  if(ac&&ac.state!=='running')ac.resume();
   const[w,h]=recSize(),c2=document.createElement('canvas');c2.width=w;c2.height=h;const x=c2.getContext('2d');
   const tr=[...c2.captureStream(30).getVideoTracks()];if(recD)tr.push(...recD.stream.getAudioTracks());
   const mime=recMime(),mr=new MediaRecorder(new MediaStream(tr),{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:w*h>1.5e6?10e6:6e6,audioBitsPerSecond:192000});
-  REC={w,h,x,mr,ch:[],t0:performance.now(),noAudio:!recD};mr.ondataavailable=e=>e.data.size&&REC&&REC.ch.push(e.data);
+  REC={w,h,x,mr,ch:[],t0:performance.now(),noAudio:!recD,peak:0,quiet:0,pb:new Float32Array(32768)};mr.ondataavailable=e=>e.data.size&&REC&&REC.ch.push(e.data);
   mr.start(1000);lblKey='';
   recTimer=setInterval(()=>{if(!REC)return;const e=(performance.now()-REC.t0)/1000,f=v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0');
-    RC.status='● REC '+f(e)+(RC.len?' / '+f(RC.len):'')+(REC.noAudio?' (no audio source)':'');if(RC.len&&e>=RC.len)recStop()},250);
+    if(recA){recA.getFloatTimeDomainData(REC.pb);let m=0;for(const v of REC.pb)m=Math.max(m,Math.abs(v));REC.peak=Math.max(REC.peak,m);if(e>3&&REC.peak<.002)REC.quiet=1}
+    RC.status='● REC '+f(e)+(RC.len?' / '+f(RC.len):'')+(REC.noAudio?' · NO AUDIO SOURCE – choose an input first':REC.quiet?' · ⚠ audio is silent':' · audio OK');if(RC.len&&e>=RC.len)recStop()},250);
   RC.status='● REC 0:00'}
 function recStop(){
   const r=REC;if(!r)return;REC=null;clearInterval(recTimer);cv.removeAttribute('style');lblKey='';RC.status='Saving…';
   r.mr.onstop=()=>{if(r.ch.reduce((n,c)=>n+c.size,0)<2000){RC.noMp4=true;RC.status='Recording was empty – MP4 not supported here. Try again (will use WebM).';return}
     const type=r.mr.mimeType||'video/webm',ext=/mp4/.test(type)?'mp4':'webm',d=new Date(),z=n=>String(n).padStart(2,'0'),
     name=`resonance-${RC.ar.replace(':','x')}-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${ext}`;
-    Object.assign(document.createElement('a'),{download:name,href:URL.createObjectURL(new Blob(r.ch,{type}))}).click();RC.status='Saved '+name};
+    Object.assign(document.createElement('a'),{download:name,href:URL.createObjectURL(new Blob(r.ch,{type}))}).click();RC.status='Saved '+name+(r.noAudio||r.peak<.002?' (no audio captured)':'')+' · '+(/mp4/.test(type)?'MP4 / AAC':'WebM / Opus')};
   r.mr.stop()}
 // ---------- presets / set list ----------
 const lib={};try{Object.assign(lib,JSON.parse(localStorage.getItem('resonance.lib')||'{}'))}catch(e){}
@@ -642,9 +661,9 @@ const fF=V.addFolder({title:'Field'});let varB;
 function buildVar(){if(varB)varB.dispose();const o={};GROUPS[sel.g].forEach((f,i)=>o[f.n]=i);
   varB=fF.addBinding(sel,'i',{label:'Variant',options:o,index:1}).on('change',()=>{if(!busy)applyField()})}
 function applyField(){const f=GROUPS[sel.g][sel.i];Object.assign(P,f.p,{pMode:f.m,pVar:f.v});if(COARSE)P.count=Math.min(P.count,60000);refresh()}
-fF.addBinding(P,'lbl',{label:'Studio labels'});
 fF.addBinding(sel,'g',{label:'Group',options:Object.fromEntries(Object.keys(GROUPS).map(k=>[k,k]))}).on('change',()=>{if(busy)return;sel.i=0;buildVar();applyField()});
 buildVar();
+fF.addBinding(P,'lbl',{label:'Studio labels'});
 const fp=V.addFolder({title:'Particles'});
 fp.addBinding(P,'pOn',{label:'Enabled'});fp.addBinding(P,'count',{label:'Count',min:5000,max:300000,step:5000});
 fp.addBinding(P,'res',{label:'Mesh lines',min:20,max:140,step:2});
@@ -670,7 +689,7 @@ fb.addButton({title:'Add background images / video'}).on('click',()=>$('bfile').
 fb.addButton({title:'Remove all background media'}).on('click',()=>{SL.b.items=[];SL.b.idx=0;syncMedia('b')});
 fb.addButton({title:'Next ▸'}).on('click',()=>{SL.b.idx=(SL.b.idx+1)%Math.max(1,SL.b.items.length)});
 fb.addButton({title:'◂ Previous'}).on('click',()=>{SL.b.idx=(SL.b.idx-1+SL.b.items.length)%Math.max(1,SL.b.items.length)});
-fb.addBinding(P,'ssDiv',{label:'Slideshow',options:{Off:0,'Every beat':1,'Every 2 beats':2,'Every 4 beats':4,'Every 8 beats':8,'Every 16 beats':16}});
+fb.addBinding(P,'ssDiv',{label:'Slideshow',options:{Off:0,'1/16 beat':.0625,'1/8 beat':.125,'1/4 beat':.25,'1/2 beat':.5,'Every beat':1,'Every 2 beats':2,'Every 4 beats':4,'Every 8 beats':8,'Every 16 beats':16}});
 fb.addBinding(P,'ssShuffle',{label:'Shuffle'});
 fb.addBinding(P,'bOn',{label:'Enabled'});fb.addBinding(P,'bOpacity',{label:'Opacity',min:0,max:1});
 fb.addBinding(P,'bZoom',{label:'Zoom',min:.5,max:3});fb.addBinding(P,'bDisp',{label:'Displace',min:0,max:2});
@@ -698,11 +717,12 @@ fLib.addBinding(P,'incImg',{label:'Include images'});
 fLib.addButton({title:'Export current preset (.json)'}).on('click',async()=>dl('resonance-preset.json',await snapshot(P.incImg)));
 fLib.addButton({title:'Import preset or set list (.json)'}).on('click',()=>$('pfile').click());
 const fRnd=SH.addFolder({title:'Randomizer',expanded:false});
-fRnd.addBinding(P,'rnd',{label:'Randomness',min:0,max:1});fRnd.addBinding(P,'rndVar',{label:'Switch variants'});
+fRnd.addBinding(P,'rnd',{label:'Randomness',min:0,max:1});fRnd.addBinding(P,'rndVar',{label:'Switch variants'});fRnd.addBinding(P,'rndMap',{label:'Randomize map'});
 const fRec=SH.addFolder({title:'Record video',expanded:false});
 fRec.addBinding(RC,'ar',{label:'Format',options:{'16:9 landscape':'16:9','9:16 vertical':'9:16','1:1 square':'1:1'}});
 fRec.addBinding(RC,'len',{label:'Length',options:{'15 seconds':15,'30 seconds':30,'60 seconds':60,'90 seconds':90,'3 minutes':180,'Until I stop':0}});
 fRec.addBinding(RC,'q',{label:'Quality',options:{'720p':720,'1080p':1080}});
+fRec.addBinding(RC,'fmt',{label:'File type',options:{'Auto (MP4 if possible)':'auto','MP4 (H.264 + AAC)':'mp4','WebM (VP9 + Opus)':'webm'}});
 fRec.addButton({title:'● Start recording'}).on('click',recStart);fRec.addButton({title:'■ Stop & save'}).on('click',recStop);
 fRec.addBinding(RC,'status',{readonly:true,label:'Status',interval:250});
 const fSet=SH.addFolder({title:'Set list'});let slotUI=[];
@@ -740,7 +760,7 @@ setTimeout(()=>$('hint').style.opacity=0,8000);
 document.addEventListener('click',()=>ac&&ac.resume());
 $('tog').onclick=()=>{$('pane').style.display=$('pane').style.display==='none'?'':'none'};
 pane.on('change',()=>sendState());setInterval(sendState,500);
-window.RES={bw,R,RC,recStart,recStop,snapshot,applySnapshot,lib,go,getSlots:()=>slots,setSlots:s=>{slots=s;buildSet()},onKick,fftRow,wvRow,P,GROUPS,sel,buildVar,applyField,SL,loadFiles,pane,S,openOutput};
+window.RES={M,useInput,useFile,bw,R,RC,recStart,recStop,snapshot,applySnapshot,lib,go,getSlots:()=>slots,setSlots:s=>{slots=s;buildSet()},onKick,fftRow,wvRow,P,GROUPS,sel,buildVar,applyField,SL,loadFiles,pane,S,openOutput};
 requestAnimationFrame(frame);
 
 </script></body></html>
