@@ -28,6 +28,11 @@ border-radius:8px;backdrop-filter:blur(20px) saturate(1.3);background:var(--pane
 #hint{position:fixed;left:92px;bottom:15px;font:400 10.5px var(--mono);color:var(--dim);transition:opacity 1s;pointer-events:none}
 body.out #pane,body.out #tog{display:none}body.out{cursor:none}
 @media(max-width:600px){#pane{width:calc(100% - 24px);max-height:62%}#hint{display:none}}
+.thumbs{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px 6px}.thumbs .thn{font:500 10px var(--sans);color:var(--dim);padding:4px 2px}
+.th{position:relative;width:58px;height:38px;border:1px solid var(--line);border-radius:4px;overflow:hidden;cursor:pointer;opacity:.7;background:#05060a}
+.th:hover{opacity:1}.th.on{border-color:var(--acc);opacity:1;box-shadow:0 0 0 1px var(--acc)}.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th i{position:absolute;left:3px;bottom:1px;font:normal 8px var(--sans);color:#fff;text-shadow:0 0 3px #000}.th b{position:absolute;top:0;right:0;font:600 11px var(--sans);line-height:1;padding:2px 4px;color:#fff;background:rgba(0,0,0,.65);display:none}
+.th:hover b{display:block;color:var(--acc2)}
 #lbl{position:fixed;pointer-events:none;overflow:hidden}#lbl span{position:absolute;transform:translateY(-50%);font:500 10.5px var(--mono);color:#fff;opacity:.8;white-space:nowrap;text-shadow:0 0 5px #000}
 #drop{position:fixed;inset:0;display:none;place-items:center;font:500 18px var(--sans);color:var(--acc);background:rgba(0,0,0,.7);border:1px dashed var(--acc);margin:16px;z-index:9}
 </style></head><body>
@@ -50,14 +55,15 @@ const P={hue:0,gain:2,release:.75,beatSens:1,agc:true,curve:1.6,react:1.5,
  pOn:true,pMode:0,pVar:0,count:160000,res:60,pSize:1.3,pSpeed:.3,pNoise:3,pSpread:1,pPush:.3,pHue:.62,pHue2:.9,pSat:1,pBright:.7,
  mOn:true,mOpacity:1,mZoom:1,mDisp:0,mSplit:0,mPixel:0,mHue:0,
  bOn:true,bOpacity:1,bZoom:1,bDisp:0,bSplit:0,bPixel:0,bHue:0,
- ssDiv:0,ssShuffle:false,pausePrev:false,incImg:true,autoAdv:false,gapSec:1.5,chMode:0,chDust:.12,bgMode:0,bg2r:30,bg2g:10,bg2b:60,lbl:true,rnd:0,rndVar:false,rndMap:true};
+ ssDiv:0,ssShuffle:false,pausePrev:false,incImg:true,autoAdv:false,gapSec:1.5,chMode:0,chDust:.12,bgMode:0,bg2r:30,bg2g:10,bg2b:60,lbl:true,rnd:0,rndVar:false,rndMap:true,rndBg:false,
+ bvMode:0,bvStep:12,bvDiv:1,bvDir:0,bvGlide:0,bvFps:24,bvBeats:8,mvMode:0,mvStep:12,mvDiv:1,mvDir:0,mvGlide:0,mvFps:24,mvBeats:8};
 const SRC={off:'off',sub:'sub',bass:'bass',mid:'mid',high:'high',level:'level',beat:'beat',snare:'snare'};
 const M={
  hue:{src:'off',amt:.2},pSize:{src:'high',amt:.25},pPush:{src:'bass',amt:2.5},pSpread:{src:'bass',amt:.3},
  pSpeed:{src:'level',amt:1.2},pNoise:{src:'mid',amt:1.5},pBright:{src:'snare',amt:.3},
  mDisp:{src:'mid',amt:1},mSplit:{src:'high',amt:.8},mZoom:{src:'beat',amt:.2},bZoom:{src:'bass',amt:0},bDisp:{src:'mid',amt:.5}};
 Object.values(M).forEach(m=>{m.sm=.4;m.cur=0});
-const R={o:{},t:{},src:{},last:0},RK={pHue:.5,pHue2:.5,pSat:.3,pSize:.6,pSpeed:.5,pNoise:2.5,pSpread:.25,pPush:.5,pBright:.35,trail:.12,trailZoom:.008,trailTwist:1.2,hue:.5};
+const R={o:{},t:{},src:{},last:0},RK={pHue:.5,pHue2:.5,pSat:.3,pSize:.6,pSpeed:.5,pNoise:2.5,pSpread:.25,pPush:.5,pBright:.35,trail:.12,trailZoom:.008,trailTwist:1.2,hue:.5,bOpacity:.3,bZoom:.3,bDisp:.3,bSplit:.3,bPixel:25,bHue:.25},RKB=new Set(['bOpacity','bZoom','bDisp','bSplit','bPixel','bHue']);
 const ma=k=>clamp(M[k].amt+(R.o['a_'+k]||0),-6,6),RKS=Object.keys(RK).concat(...Object.keys(M).map(k=>['a_'+k,'z_'+k])),KS=['sub','bass','mid','high','level','beat','snare'];
 const eff=k=>P[k]+(R.o[k]||0)+(M[k]?P.react*ma(k)*M[k].cur:0),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const BG={c:{r:0,g:0,b:0}};
@@ -144,7 +150,7 @@ function bpUpdate(n){if(lastK){let iv=(n-lastK)/1000;
     if(!bpOK||Math.abs(best-bp)<bp*.3){bp=bpOK?bp*.85+best*.15:best;bpOK=1;bpMiss=0}else if(++bpMiss>5){bp=best;bpMiss=0}}}
   lastK=n}
 function ssAdv(){const s=SL.b;if(s.items.length>1)s.idx=P.ssShuffle?Math.floor(Math.random()*s.items.length):(s.idx+1)%s.items.length}
-function onKick(){S.beat=1;beatN++;const s=SL.b;bpUpdate(performance.now());if(P.rnd>0&&S.level>.04&&performance.now()-R.last>(10-8.5*P.rnd)*1000)rndStep(performance.now());
+function onKick(){S.beat=1;beatN++;const s=SL.b;bpUpdate(performance.now());vidKick();if(P.rnd>0&&S.level>.04&&performance.now()-R.last>(10-8.5*P.rnd)*1000)rndStep(performance.now());
   if(P.ssDiv>=1){if(beatN%P.ssDiv===0)ssAdv()}
   else if(P.ssDiv>0){ssAdv();ssT=performance.now()+bp*P.ssDiv*1000}}
 function analyse(now){
@@ -467,14 +473,14 @@ function pushSpec(){hist.copyWithin(256,0,256*63);hist.set(fftRow,0);hist.set(wv
   gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,256,77,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,hist);gl.activeTexture(gl.TEXTURE0)}
 
 // ---------- media ----------
-const SL={b:{items:[],idx:0},m:{items:[],idx:0}};
+const SL={b:{items:[],idx:0},m:{items:[],idx:0}},TH={b:null,m:null},thumbLast={b:-1,m:-1};
 function upload(it){gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,it.m);texParams()}
 function addMedia(file,pre){
-  const it={file,ta:1,m:null,tex:gl.createTexture()};SL[pre].items.push(it);const url=URL.createObjectURL(file);
+  const it={file,ta:1,m:null,tex:gl.createTexture(),thumb:'',dirty:true};SL[pre].items.push(it);renderThumbs(pre);const url=URL.createObjectURL(file);
   if(file.type.startsWith('video')){const v=Object.assign(document.createElement('video'),{src:url,loop:true,muted:true,autoplay:true,playsInline:true});
-    v.onloadeddata=()=>{it.ta=v.videoWidth/v.videoHeight;it.m=v;v.play();upload(it)}}
-  else{const i=new Image();i.onload=()=>{it.ta=i.width/i.height;it.m=i;upload(it)};i.src=url}
+    v.onloadeddata=()=>{it.ta=v.videoWidth/v.videoHeight;it.m=v;v.play();upload(it);mkThumb(it,v,pre)}}
+  else{const i=new Image();i.onload=()=>{it.ta=i.width/i.height;it.m=i;upload(it);mkThumb(it,i,pre)};i.src=url}
 }
 function loadFiles(list,pre,append){
   let fs=[...list].filter(f=>f&&/^(image|video)/.test(f.type));if(!fs.length)return;
@@ -483,13 +489,50 @@ function loadFiles(list,pre,append){
   fs.forEach(f=>addMedia(f,pre));syncMedia(pre)}
 const curItem=pre=>{const s=SL[pre];return s.items.length?s.items[s.idx%s.items.length]:null};
 function drawMedia(pre,t,asp){const it=curItem(pre);if(!P[pre+'On']||!it||!it.m)return;
-  if(it.m.tagName==='VIDEO'&&it.m.readyState>=2)upload(it);
+  if(it.m.tagName==='VIDEO'&&it.m.readyState>=2){const v=it.m;if(!v.paused||v.currentTime!==it.lt||it.dirty){upload(it);it.lt=v.currentTime;it.dirty=false}}
   gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.useProgram(med);
   const f=(n,v)=>gl.uniform1f(U(med,n),v),dk=pre+'Disp',dm=M[dk];
-  f('t',t);f('op',P[pre+'Opacity']);f('zoom',eff(pre+'Zoom'));f('disp',P[dk]*(1+(dm?P.react*ma(dk)*dm.cur:0)));f('split',eff(pre+'Split'));
-  f('pix',P[pre+'Pixel']);f('hue',P[pre+'Hue']);f('ta',it.ta);f('asp',asp);gl.uniform1i(U(med,'tx'),0);drawQuad(med)}
+  const ro=k=>R.o[pre+k]||0;
+  f('t',t);f('op',clamp(P[pre+'Opacity']+ro('Opacity'),0,1));f('zoom',eff(pre+'Zoom'));f('disp',Math.max(0,P[dk]+ro('Disp'))*(1+(dm?P.react*ma(dk)*dm.cur:0)));f('split',eff(pre+'Split'));
+  f('pix',clamp(P[pre+'Pixel']+ro('Pixel'),0,200));f('hue',clamp(P[pre+'Hue']+ro('Hue'),0,1));f('ta',it.ta);f('asp',asp);gl.uniform1i(U(med,'tx'),0);drawQuad(med)}
 function drawQuad(p){gl.useProgram(p);const l=gl.getAttribLocation(p,'p');gl.bindBuffer(gl.ARRAY_BUFFER,quad);
   gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(l)}
+function mkThumb(it,src,pre){try{const c=document.createElement('canvas');c.width=112;c.height=72;const x=c.getContext('2d'),w=src.videoWidth||src.width,h=src.videoHeight||src.height,k=Math.max(112/w,72/h);
+  x.drawImage(src,(112-w*k)/2,(72-h*k)/2,w*k,h*k);it.thumb=c.toDataURL('image/jpeg',.7)}catch(e){}renderThumbs(pre)}
+function renderThumbs(pre){const el=TH[pre];if(!el)return;el.innerHTML='';const L=SL[pre].items;
+  if(!L.length){const n=document.createElement('div');n.className='thn';n.textContent='No media loaded';el.appendChild(n);return}
+  L.forEach((it,i)=>{const d=document.createElement('div');d.className='th';d.title=it.file.name;
+    if(it.thumb){const g=new Image();g.src=it.thumb;d.appendChild(g)}
+    if(it.file.type.startsWith('video')){const v=document.createElement('i');v.textContent='▶';d.appendChild(v)}
+    const x=document.createElement('b');x.textContent='×';d.appendChild(x);
+    d.onclick=ev=>{const s=SL[pre];if(ev.target===x){if(it.m&&it.m.pause)it.m.pause();L.splice(i,1);s.idx=Math.min(s.idx,Math.max(0,L.length-1));renderThumbs(pre);syncMedia(pre)}else{s.idx=i;thumbHL(pre,true)}};
+    el.appendChild(d)});thumbLast[pre]=-1;thumbHL(pre)}
+function thumbHL(pre,f){const el=TH[pre],L=SL[pre].items;if(!el||!L.length)return;const i=SL[pre].idx%L.length;if(!f&&thumbLast[pre]===i)return;thumbLast[pre]=i;[...el.children].forEach((c,j)=>c.classList.toggle('on',j===i))}
+// ---------- video timing (beat step / tempo lock) ----------
+const VS={b:{pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null},m:{pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null}},VT={b:[0,0,1],m:[0,0,1]};
+const vidOf=pre=>{const it=curItem(pre);return it&&it.m&&it.m.tagName==='VIDEO'&&it.m.duration>0?it.m:null};
+function vStep(pre){const v=vidOf(pre);if(!v)return;const s=VS[pre],dur=v.duration,st=P[pre+'vStep']/P[pre+'vFps'],d=P[pre+'vDir'];let t=s.pos+(d===2?s.dir:(d===1?-1:1))*st;
+  if(d===2){if(t>=dur){t=Math.max(0,dur-st);s.dir=-1}else if(t<0){t=Math.min(dur,st);s.dir=1}}else t=((t%dur)+dur)%dur;s.pos=t}
+function vidCtl(pre,ms,dt){const s=VS[pre],it=curItem(pre),mode=P[pre+'vMode'],v=vidOf(pre);VT[pre]=[0,0,1];if(!v)return;
+  const dur=v.duration,fps=P[pre+'vFps'];
+  if(mode!==s.mode||it!==s.it){if(mode===1){v.pause();s.pos=s.td=v.currentTime}else{v.playbackRate=1;if(mode===2){s.rate=1;s.align=true}}s.mode=mode;s.it=it}
+  if(mode===0){if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1;return}
+  if(mode===1){if(!v.paused)v.pause();const dv=P[pre+'vDiv'];
+    if(dv<1&&S.level>.02&&ms>=s.t){vStep(pre);const iv=bp*dv*1000;s.t+=iv;if(s.t<ms)s.t=ms+iv}
+    const g=P[pre+'vGlide'];let tg=s.pos;
+    if(g>0){if(Math.abs(s.pos-s.td)>dur/2)s.td=s.pos;s.td+=(s.pos-s.td)*(1-Math.exp(-dt*(30*(1-g)+1.5)));tg=s.td}else s.td=s.pos;
+    if(Math.abs(v.currentTime-tg)>.5/fps)v.currentTime=tg;
+    VT[pre]=[1,tg,1];return}
+  if(v.paused)v.play().catch(()=>{});
+  const tr=clamp(dur/(P[pre+'vBeats']*bp),.0625,16);s.rate+=(tr-s.rate)*(1-Math.exp(-dt*3));
+  if(Math.abs(v.playbackRate-s.rate)>.002)v.playbackRate=s.rate;VT[pre]=[2,v.currentTime,s.rate]}
+function vtApply(){for(const pre of['b','m']){const v=vidOf(pre),a=VT[pre];if(!v)continue;
+  if(a[0]===1){if(!v.paused)v.pause();if(Math.abs(v.currentTime-a[1])>.02)v.currentTime=a[1]}
+  else if(a[0]===2){if(v.paused)v.play().catch(()=>{});if(Math.abs(v.playbackRate-a[2])>.002)v.playbackRate=a[2];if(Math.abs(v.currentTime-a[1])>.25)v.currentTime=a[1]}
+  else{if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1}}}
+function vidKick(){for(const pre of['b','m']){const v=vidOf(pre),mode=P[pre+'vMode'];if(!v)continue;const s=VS[pre];
+  if(mode===1){const dv=P[pre+'vDiv'];if(dv>=1){if(beatN%dv===0)vStep(pre)}else{vStep(pre);s.t=performance.now()+bp*dv*1000}}
+  else if(mode===2&&s.align){v.currentTime=0;s.align=false}}}
 // ---------- output window ----------
 let outWin=null;const outOpen=()=>outWin&&!outWin.closed;
 async function openOutput(){
@@ -503,9 +546,9 @@ function sendState(){if(outOpen())outWin.postMessage({t:'s',P:{...P},M:minM(),BG
 function syncMedia(pre){if(!OUT&&outOpen())outWin.postMessage({t:'media',pre,files:SL[pre].items.map(i=>i.file)},'*')}
 addEventListener('message',e=>{const m=e.data;if(!m||!m.t)return;
   if(OUT){if(e.source!==window.opener)return;
-    if(m.t==='f'){Object.assign(S,m.S);fftRow.set(m.fft);wvRow.set(m.wv);SL.b.idx=m.bi;if(m.bw)bw.set(m.bw);if(m.R)Object.assign(R.o,m.R);if(m.RS)R.src=m.RS}
+    if(m.t==='f'){Object.assign(S,m.S);fftRow.set(m.fft);wvRow.set(m.wv);SL.b.idx=m.bi;if(m.bw)bw.set(m.bw);if(m.R)Object.assign(R.o,m.R);if(m.RS)R.src=m.RS;if(m.vt){VT.b=m.vt.b;VT.m=m.vt.m}}
     else if(m.t==='s'){Object.assign(P,m.P);for(const k in m.M)Object.assign(M[k],m.M[k]);Object.assign(BG.c,m.BG)}
-    else if(m.t==='media')loadFiles(m.files,m.pre,false)}
+    else if(m.t==='media'){if(m.files.length)loadFiles(m.files,m.pre,false);else{SL[m.pre].items=[];SL[m.pre].idx=0}}}
   else if(m.t==='hello'&&e.source===outWin){sendState();syncMedia('b');syncMedia('m')}});
 if(OUT&&window.opener)opener.postMessage({t:'hello'},'*');
 // ---------- render ----------
@@ -557,17 +600,18 @@ function frame(ms){
   const dt=Math.min(.05,(ms-lastT)/1000);lastT=ms;
   if(!OUT){if(P.rnd>0&&S.level>.04&&ms-R.last>(10-8.5*P.rnd)*1600)rndStep(ms);
     const kk=1-Math.exp(-dt*(P.rnd>0?1.5:3));const mapOn=P.rnd>0&&P.rndMap;if(!mapOn)R.src={};
-    for(const k of RKS){const on=k[1]==='_'?mapOn:P.rnd>0,tg=on?(R.t[k]||0):0;R.o[k]=(R.o[k]||0)+(tg-(R.o[k]||0))*kk}}
+    for(const k of RKS){const on=k[1]==='_'?mapOn:(RKB.has(k)?P.rnd>0&&P.rndBg:P.rnd>0),tg=on?(R.t[k]||0):0;R.o[k]=(R.o[k]||0)+(tg-(R.o[k]||0))*kk}}
   if(!OUT&&P.ssDiv>0&&P.ssDiv<1&&S.level>.02&&ms>=ssT){ssAdv();const iv=bp*P.ssDiv*1000;ssT+=iv;if(ssT<ms)ssT=ms+iv}
+  if(!OUT){vidCtl('b',ms,dt);vidCtl('m',ms,dt);thumbHL('b');thumbHL('m')}else vtApply();
   phase+=dt*Math.max(0,eff('pSpeed'));
-  if(!OUT&&outOpen())outWin.postMessage({t:'f',S:{sub:S.sub,bass:S.bass,mid:S.mid,high:S.high,level:S.level,beat:S.beat,snare:S.snare},fft:fftRow,wv:wvRow,bi:SL.b.idx,bw,R:R.o,RS:R.src},'*');
+  if(!OUT&&outOpen())outWin.postMessage({t:'f',S:{sub:S.sub,bass:S.bass,mid:S.mid,high:S.high,level:S.level,beat:S.beat,snare:S.snare},fft:fftRow,wv:wvRow,bi:SL.b.idx,bw,R:R.o,RS:R.src,vt:VT},'*');
   pushSpec();
   if(!OUT&&!REC&&P.pausePrev&&outOpen()){gl.viewport(0,0,w,h);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)}
   else render(w,h,asp,t,dpr);
   updLabels();if(REC){REC.x.drawImage(cv,0,0,REC.w,REC.h);if(curLabels())drawLabels(REC.x,REC.w,REC.h)}
   requestAnimationFrame(frame);
 }
-let busy=false;const refresh=()=>{busy=true;try{pane.refresh()}finally{busy=false}};
+let busy=false;const VUPD=[];const refresh=()=>{busy=true;try{pane.refresh();VUPD.forEach(f=>f())}finally{busy=false}};
 // ---------- labels (Studio tools reference-style captions) ----------
 const FQ=[['50 Hz',50],['100 Hz',100],['200 Hz',200],['500 Hz',500],['1 kHz',1000],['2 kHz',2000],['5 kHz',5000],['10 kHz',10000]],fu=f=>Math.log(f/30)/Math.log(533);
 const BN=BANDS.map(([a,b])=>(a<1000?a:a/1000)+'–'+(b<1000?b+' Hz':(b/1000)+' kHz')).map((t,i)=>['40–103 Hz','103–268 Hz','268–693 Hz','693 Hz–1.8 kHz','1.8–4.6 kHz','4.6–12 kHz'][i]);
@@ -585,9 +629,10 @@ function drawLabels(x,w,h){const fs=Math.round(h*.0135);x.font=`500 ${fs}px "Jet
   curLabels().forEach(o=>x.fillText(o.t,o.x*w,o.y*h));x.shadowBlur=0}
 // ---------- randomizer ----------
 function rndStep(now){R.last=now;const r=P.rnd;
-  for(const k in RK)R.t[k]=Math.random()<.55+.4*r?(Math.random()*2-1)*RK[k]*r:(R.t[k]||0);
+  for(const k in RK)if(!RKB.has(k)||P.rndBg)R.t[k]=Math.random()<.55+.4*r?(Math.random()*2-1)*RK[k]*r:(R.t[k]||0);
   if(P.rndMap)for(const k in M){if(Math.random()<.55+.4*r){R.t['a_'+k]=(Math.random()*2-1)*Math.max(.3,Math.abs(M[k].amt))*1.5*r;R.t['z_'+k]=(Math.random()*2-1)*.35*r}
     if(M[k].src!=='off'&&Math.random()<r*.35)R.src[k]=KS[Math.floor(Math.random()*KS.length)]}
+  if(P.rndBg&&SL.b.items.length>1&&Math.random()<r*.5)SL.b.idx=Math.floor(Math.random()*SL.b.items.length);
   if(P.rndVar&&Math.random()<r*.6){const g=GROUPS[sel.g];sel.i=Math.floor(Math.random()*g.length);applyField()}}
 // ---------- video recording ----------
 const RC={ar:'16:9',len:30,q:1080,fmt:'auto',status:'Ready'};let REC=null,recTimer=0;
@@ -625,8 +670,9 @@ async function snapshot(withImg){
   const o={v:2,P:{...P},M:minM(),BG:{...BG.c},sel:{...sel}};
   if(withImg){o.img={};for(const pre of['b','m'])o.img[pre]=await Promise.all(SL[pre].items.filter(i=>i.file.type.startsWith('image')).map(i=>fileToData(i.file)))}
   return o}
+const DN={chMode:0,chDust:.12,bgMode:0,bg2r:30,bg2g:10,bg2b:60,lbl:true,bvMode:0,bvStep:12,bvDiv:1,bvDir:0,bvGlide:0,bvFps:24,bvBeats:8,mvMode:0,mvStep:12,mvDiv:1,mvDir:0,mvGlide:0,mvFps:24,mvBeats:8};
 async function applySnapshot(o){
-  if(!o)return;Object.assign(P,o.P);if(o.M)for(const k in o.M)if(M[k])Object.assign(M[k],o.M[k]);if(o.BG)Object.assign(BG.c,o.BG);
+  if(!o)return;for(const k in DN)if(!(k in o.P))P[k]=DN[k];Object.assign(P,o.P);if(o.M)for(const k in o.M)if(M[k])Object.assign(M[k],o.M[k]);if(o.BG)Object.assign(BG.c,o.BG);
   if(o.sel&&GROUPS[o.sel.g]){sel.g=o.sel.g;sel.i=o.sel.i;buildVar()}
   if(o.img)for(const pre of['b','m']){const L=o.img[pre]||[];if(L.length)loadFiles(await Promise.all(L.map(dataToFile)),pre,false)}
   refresh()}
@@ -688,19 +734,33 @@ const fb=V.addFolder({title:'Background media'});
 fb.addButton({title:'Add background images / video'}).on('click',()=>$('bfile').click());
 fb.addButton({title:'Remove all background media'}).on('click',()=>{SL.b.items=[];SL.b.idx=0;syncMedia('b')});
 fb.addButton({title:'Next ▸'}).on('click',()=>{SL.b.idx=(SL.b.idx+1)%Math.max(1,SL.b.items.length)});
-fb.addButton({title:'◂ Previous'}).on('click',()=>{SL.b.idx=(SL.b.idx-1+SL.b.items.length)%Math.max(1,SL.b.items.length)});
+const prevBtn=fb.addButton({title:'◂ Previous'}).on('click',()=>{SL.b.idx=(SL.b.idx-1+SL.b.items.length)%Math.max(1,SL.b.items.length)});
 fb.addBinding(P,'ssDiv',{label:'Slideshow',options:{Off:0,'1/16 beat':.0625,'1/8 beat':.125,'1/4 beat':.25,'1/2 beat':.5,'Every beat':1,'Every 2 beats':2,'Every 4 beats':4,'Every 8 beats':8,'Every 16 beats':16}});
 fb.addBinding(P,'ssShuffle',{label:'Shuffle'});
 fb.addBinding(P,'bOn',{label:'Enabled'});fb.addBinding(P,'bOpacity',{label:'Opacity',min:0,max:1});
 fb.addBinding(P,'bZoom',{label:'Zoom',min:.5,max:3});fb.addBinding(P,'bDisp',{label:'Displace',min:0,max:2});
 fb.addBinding(P,'bSplit',{label:'RGB split',min:0,max:2});fb.addBinding(P,'bPixel',{label:'Pixelate',min:0,max:200,step:1});
 fb.addBinding(P,'bHue',{label:'Tint',min:0,max:1});
+function vidUI(parent,pre){const f=parent.addFolder({title:'Video timing',expanded:false}),B={};
+  B.mode=f.addBinding(P,pre+'vMode',{label:'Mode',options:{Normal:0,'Beat step':1,'Tempo lock':2}});
+  B.step=f.addBinding(P,pre+'vStep',{label:'Step size',options:{'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,'6 frames':6,'8 frames':8,'12 frames':12,'24 frames':24,'48 frames':48}});
+  B.div=f.addBinding(P,pre+'vDiv',{label:'Step rate',options:{'1/16 beat':.0625,'1/8 beat':.125,'1/4 beat':.25,'1/2 beat':.5,'Every beat':1,'Every 2 beats':2,'Every 4 beats':4}});
+  B.dir=f.addBinding(P,pre+'vDir',{label:'Direction',options:{Forward:0,Backward:1,'Ping-pong':2}});
+  B.glide=f.addBinding(P,pre+'vGlide',{label:'Glide',min:0,max:1});
+  B.fps=f.addBinding(P,pre+'vFps',{label:'Clip fps',options:{24:24,25:25,30:30,50:50,60:60}});
+  B.beats=f.addBinding(P,pre+'vBeats',{label:'Loop length',options:{'1 beat':1,'2 beats':2,'4 beats':4,'8 beats':8,'16 beats':16,'32 beats':32}});
+  B.al=f.addButton({title:'Restart loop on next kick'}).on('click',()=>{VS[pre].align=true});
+  const upd=()=>{const m=P[pre+'vMode'];[B.step,B.div,B.dir,B.glide].forEach(b=>b.hidden=m!==1);B.fps.hidden=m===0;[B.beats,B.al].forEach(b=>b.hidden=m!==2)};
+  B.mode.on('change',upd);VUPD.push(upd);upd()}
+const mkStrip=(after,pre)=>{const d=document.createElement('div');d.className='thumbs';after.element.after(d);TH[pre]=d;renderThumbs(pre)};
+vidUI(fb,'b');mkStrip(prevBtn,'b');
 const fm=V.addFolder({title:'Overlay media',expanded:false});
 fm.addButton({title:'Load overlay image / video'}).on('click',()=>$('file').click());
 fm.addBinding(P,'mOn',{label:'Enabled'});fm.addBinding(P,'mOpacity',{label:'Opacity',min:0,max:1});
 fm.addBinding(P,'mZoom',{label:'Zoom',min:.5,max:3});fm.addBinding(P,'mDisp',{label:'Displace',min:0,max:2});
 fm.addBinding(P,'mSplit',{label:'RGB split',min:0,max:2});fm.addBinding(P,'mPixel',{label:'Pixelate',min:0,max:200,step:1});
 fm.addBinding(P,'mHue',{label:'Tint',min:0,max:1});
+vidUI(fm,'m');mkStrip(fm.children[0],'m');
 // map
 const names={hue:'Particle hue shift',pSize:'Particle size',pPush:'Particle drive',pSpread:'Particle spread',pSpeed:'Particle speed',pNoise:'Turbulence',pBright:'Particle brightness',mDisp:'Overlay displace',mSplit:'Overlay RGB split',mZoom:'Overlay zoom',bZoom:'BG media zoom',bDisp:'BG media displace'};
 for(const k in M){const f=MP.addFolder({title:names[k],expanded:false});
@@ -717,7 +777,7 @@ fLib.addBinding(P,'incImg',{label:'Include images'});
 fLib.addButton({title:'Export current preset (.json)'}).on('click',async()=>dl('resonance-preset.json',await snapshot(P.incImg)));
 fLib.addButton({title:'Import preset or set list (.json)'}).on('click',()=>$('pfile').click());
 const fRnd=SH.addFolder({title:'Randomizer',expanded:false});
-fRnd.addBinding(P,'rnd',{label:'Randomness',min:0,max:1});fRnd.addBinding(P,'rndVar',{label:'Switch variants'});fRnd.addBinding(P,'rndMap',{label:'Randomize map'});
+fRnd.addBinding(P,'rnd',{label:'Randomness',min:0,max:1});fRnd.addBinding(P,'rndVar',{label:'Switch variants'});fRnd.addBinding(P,'rndMap',{label:'Randomize map'});fRnd.addBinding(P,'rndBg',{label:'Randomize bg image'});
 const fRec=SH.addFolder({title:'Record video',expanded:false});
 fRec.addBinding(RC,'ar',{label:'Format',options:{'16:9 landscape':'16:9','9:16 vertical':'9:16','1:1 square':'1:1'}});
 fRec.addBinding(RC,'len',{label:'Length',options:{'15 seconds':15,'30 seconds':30,'60 seconds':60,'90 seconds':90,'3 minutes':180,'Until I stop':0}});
