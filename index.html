@@ -479,6 +479,7 @@ function upload(it){gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.pixelStorei(gl.UNPAC
 function addMedia(file,pre){
   const it={file,ta:1,m:null,tex:gl.createTexture(),thumb:'',dirty:true};SL[pre].items.push(it);renderThumbs(pre);const url=URL.createObjectURL(file);
   if(file.type.startsWith('video')){const v=Object.assign(document.createElement('video'),{src:url,loop:true,muted:true,autoplay:true,playsInline:true});
+    v.onseeked=()=>{it.dirty=true;if(it.st){const d=performance.now()-it.st;it.seekMs=it.seekMs?it.seekMs*.7+d*.3:d;it.st=0}};
     v.onloadeddata=()=>{it.ta=v.videoWidth/v.videoHeight;it.m=v;v.play();upload(it);mkThumb(it,v,pre)}}
   else{const i=new Image();i.onload=()=>{it.ta=i.width/i.height;it.m=i;upload(it);mkThumb(it,i,pre)};i.src=url}
 }
@@ -489,7 +490,7 @@ function loadFiles(list,pre,append){
   fs.forEach(f=>addMedia(f,pre));syncMedia(pre)}
 const curItem=pre=>{const s=SL[pre];return s.items.length?s.items[s.idx%s.items.length]:null};
 function drawMedia(pre,t,asp){const it=curItem(pre);if(!P[pre+'On']||!it||!it.m)return;
-  if(it.m.tagName==='VIDEO'&&it.m.readyState>=2){const v=it.m;if(!v.paused||v.currentTime!==it.lt||it.dirty){upload(it);it.lt=v.currentTime;it.dirty=false}}
+  if(it.m.tagName==='VIDEO'&&it.m.readyState>=2){const v=it.m;if(!v.seeking&&(!v.paused||v.currentTime!==it.lt||it.dirty)){upload(it);it.lt=v.currentTime;it.dirty=false}}
   gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.useProgram(med);
   const f=(n,v)=>gl.uniform1f(U(med,n),v),dk=pre+'Disp',dm=M[dk];
   const ro=k=>R.o[pre+k]||0;
@@ -510,25 +511,32 @@ function renderThumbs(pre){const el=TH[pre];if(!el)return;el.innerHTML='';const 
 function thumbHL(pre,f){const el=TH[pre],L=SL[pre].items;if(!el||!L.length)return;const i=SL[pre].idx%L.length;if(!f&&thumbLast[pre]===i)return;thumbLast[pre]=i;[...el.children].forEach((c,j)=>c.classList.toggle('on',j===i))}
 // ---------- video timing (beat step / tempo lock) ----------
 const VS={b:{pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null},m:{pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null}},VT={b:[0,0,1],m:[0,0,1]};
-const vidOf=pre=>{const it=curItem(pre);return it&&it.m&&it.m.tagName==='VIDEO'&&it.m.duration>0?it.m:null};
+const VST={b:'–',m:'–'},VQ={b:{t:0,d:0,tot:0,bad:0},m:{t:0,d:0,tot:0,bad:0}};
+function vStat(pre,it,v,mode,ms){const q=VQ[pre];
+  if(mode===1){const dv=P[pre+'vDiv'],iv=Math.round(bp*dv*1000),sk=Math.round(it.seekMs||0);
+    VST[pre]=sk>iv*.8&&sk>120?'⚠ Slow seeks ('+sk+' ms) – clip needs more keyframes / lower resolution':'OK · seek '+sk+' ms';return}
+  if(ms-q.t>1000&&v.getVideoPlaybackQuality){const c=v.getVideoPlaybackQuality(),dt=c.totalVideoFrames-q.tot,dd=c.droppedVideoFrames-q.d;q.t=ms;q.tot=c.totalVideoFrames;q.d=c.droppedVideoFrames;q.bad=dt>5&&dd/dt>.2?1:0}
+  VST[pre]=q.bad?'⚠ Dropping frames – clip too heavy at '+v.playbackRate.toFixed(1)+'× speed':'OK · playing at '+v.playbackRate.toFixed(2)+'×'}
+const vidOf=pre=>{const it=curItem(pre);return it&&it.m&&it.m.tagName==='VIDEO'&&it.m.duration>0&&isFinite(it.m.duration)?it.m:null};
 function vStep(pre){const v=vidOf(pre);if(!v)return;const s=VS[pre],dur=v.duration,st=P[pre+'vStep']/P[pre+'vFps'],d=P[pre+'vDir'];let t=s.pos+(d===2?s.dir:(d===1?-1:1))*st;
   if(d===2){if(t>=dur){t=Math.max(0,dur-st);s.dir=-1}else if(t<0){t=Math.min(dur,st);s.dir=1}}else t=((t%dur)+dur)%dur;s.pos=t}
 function vidCtl(pre,ms,dt){const s=VS[pre],it=curItem(pre),mode=P[pre+'vMode'],v=vidOf(pre);VT[pre]=[0,0,1];if(!v)return;
   const dur=v.duration,fps=P[pre+'vFps'];
   if(mode!==s.mode||it!==s.it){if(mode===1){v.pause();s.pos=s.td=v.currentTime}else{v.playbackRate=1;if(mode===2){s.rate=1;s.align=true}}s.mode=mode;s.it=it}
-  if(mode===0){if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1;return}
+  if(mode===0){if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1;VST[pre]='Normal playback';return}
   if(mode===1){if(!v.paused)v.pause();const dv=P[pre+'vDiv'];
     if(dv<1&&S.level>.02&&ms>=s.t){vStep(pre);const iv=bp*dv*1000;s.t+=iv;if(s.t<ms)s.t=ms+iv}
     const g=P[pre+'vGlide'];let tg=s.pos;
     if(g>0){if(Math.abs(s.pos-s.td)>dur/2)s.td=s.pos;s.td+=(s.pos-s.td)*(1-Math.exp(-dt*(30*(1-g)+1.5)));tg=s.td}else s.td=s.pos;
-    if(Math.abs(v.currentTime-tg)>.5/fps)v.currentTime=tg;
-    VT[pre]=[1,tg,1];return}
+    if(!v.seeking&&Math.abs(v.currentTime-tg)>.5/fps){it.st=performance.now();v.currentTime=tg}
+    VT[pre]=[1,tg,1];vStat(pre,it,v,1,ms);return}
   if(v.paused)v.play().catch(()=>{});
   const tr=clamp(dur/(P[pre+'vBeats']*bp),.0625,16);s.rate+=(tr-s.rate)*(1-Math.exp(-dt*3));
-  if(Math.abs(v.playbackRate-s.rate)>.002)v.playbackRate=s.rate;VT[pre]=[2,v.currentTime,s.rate]}
+  if(Math.abs(v.playbackRate-s.rate)>.02)v.playbackRate=+s.rate.toFixed(2);VT[pre]=[2,v.currentTime,s.rate];vStat(pre,it,v,2,ms)}
 function vtApply(){for(const pre of['b','m']){const v=vidOf(pre),a=VT[pre];if(!v)continue;
-  if(a[0]===1){if(!v.paused)v.pause();if(Math.abs(v.currentTime-a[1])>.02)v.currentTime=a[1]}
-  else if(a[0]===2){if(v.paused)v.play().catch(()=>{});if(Math.abs(v.playbackRate-a[2])>.002)v.playbackRate=a[2];if(Math.abs(v.currentTime-a[1])>.25)v.currentTime=a[1]}
+  const it=curItem(pre),now=performance.now();
+  if(a[0]===1){if(!v.paused)v.pause();if(!v.seeking&&Math.abs(v.currentTime-a[1])>.02)v.currentTime=a[1]}
+  else if(a[0]===2){if(v.paused)v.play().catch(()=>{});if(Math.abs(v.playbackRate-a[2])>.02)v.playbackRate=+a[2].toFixed(2);if(!v.seeking&&Math.abs(v.currentTime-a[1])>.5&&now>(it.rs||0)){it.rs=now+1500;v.currentTime=a[1]}}
   else{if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1}}}
 function vidKick(){for(const pre of['b','m']){const v=vidOf(pre),mode=P[pre+'vMode'];if(!v)continue;const s=VS[pre];
   if(mode===1){const dv=P[pre+'vDiv'];if(dv>=1){if(beatN%dv===0)vStep(pre)}else{vStep(pre);s.t=performance.now()+bp*dv*1000}}
@@ -750,6 +758,7 @@ function vidUI(parent,pre){const f=parent.addFolder({title:'Video timing',expand
   B.fps=f.addBinding(P,pre+'vFps',{label:'Clip fps',options:{24:24,25:25,30:30,50:50,60:60}});
   B.beats=f.addBinding(P,pre+'vBeats',{label:'Loop length',options:{'1 beat':1,'2 beats':2,'4 beats':4,'8 beats':8,'16 beats':16,'32 beats':32}});
   B.al=f.addButton({title:'Restart loop on next kick'}).on('click',()=>{VS[pre].align=true});
+  f.addBinding(VST,pre,{readonly:true,label:'Status',interval:400,multiline:true,rows:2});
   const upd=()=>{const m=P[pre+'vMode'];[B.step,B.div,B.dir,B.glide].forEach(b=>b.hidden=m!==1);B.fps.hidden=m===0;[B.beats,B.al].forEach(b=>b.hidden=m!==2)};
   B.mode.on('change',upd);VUPD.push(upd);upd()}
 const mkStrip=(after,pre)=>{const d=document.createElement('div');d.className='thumbs';after.element.after(d);TH[pre]=d;renderThumbs(pre)};
@@ -820,7 +829,7 @@ setTimeout(()=>$('hint').style.opacity=0,8000);
 document.addEventListener('click',()=>ac&&ac.resume());
 $('tog').onclick=()=>{$('pane').style.display=$('pane').style.display==='none'?'':'none'};
 pane.on('change',()=>sendState());setInterval(sendState,500);
-window.RES={M,useInput,useFile,bw,R,RC,recStart,recStop,snapshot,applySnapshot,lib,go,getSlots:()=>slots,setSlots:s=>{slots=s;buildSet()},onKick,fftRow,wvRow,P,GROUPS,sel,buildVar,applyField,SL,loadFiles,pane,S,openOutput};
+window.RES={VST,M,useInput,useFile,bw,R,RC,recStart,recStop,snapshot,applySnapshot,lib,go,getSlots:()=>slots,setSlots:s=>{slots=s;buildSet()},onKick,fftRow,wvRow,P,GROUPS,sel,buildVar,applyField,SL,loadFiles,pane,S,openOutput};
 requestAnimationFrame(frame);
 
 </script></body></html>
