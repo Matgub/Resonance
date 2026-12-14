@@ -474,10 +474,10 @@ function pushSpec(){hist.copyWithin(256,0,256*63);hist.set(fftRow,0);hist.set(wv
 
 // ---------- media ----------
 const SL={b:{items:[],idx:0},m:{items:[],idx:0}},TH={b:null,m:null},thumbLast={b:-1,m:-1};
-function upload(it){gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,it.m);texParams()}
+function upload(it,src){gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src||it.m);texParams()}
 function addMedia(file,pre){
-  const it={file,ta:1,m:null,tex:gl.createTexture(),thumb:'',dirty:true};SL[pre].items.push(it);renderThumbs(pre);const url=URL.createObjectURL(file);
+  const it={file,ta:1,m:null,tex:gl.createTexture(),thumb:'',dirty:true};SL[pre].items.push(it);renderThumbs(pre);const url=URL.createObjectURL(file);it.url=url;
   if(file.type.startsWith('video')){const v=Object.assign(document.createElement('video'),{src:url,loop:true,muted:true,autoplay:true,playsInline:true});
     v.onseeked=()=>{it.dirty=true;if(it.st){const d=performance.now()-it.st;it.seekMs=it.seekMs?it.seekMs*.7+d*.3:d;it.st=0}};
     v.onloadeddata=()=>{it.ta=v.videoWidth/v.videoHeight;it.m=v;v.play();upload(it);mkThumb(it,v,pre)}}
@@ -490,7 +490,7 @@ function loadFiles(list,pre,append){
   fs.forEach(f=>addMedia(f,pre));syncMedia(pre)}
 const curItem=pre=>{const s=SL[pre];return s.items.length?s.items[s.idx%s.items.length]:null};
 function drawMedia(pre,t,asp){const it=curItem(pre);if(!P[pre+'On']||!it||!it.m)return;
-  if(it.m.tagName==='VIDEO'&&it.m.readyState>=2){const v=it.m;if(!v.seeking&&(!v.paused||v.currentTime!==it.lt||it.dirty)){upload(it);it.lt=v.currentTime;it.dirty=false}}
+  if(it.m.tagName==='VIDEO'&&!cacheShow(pre,it)&&it.m.readyState>=2){const v=it.m;if(!v.seeking&&(!v.paused||v.currentTime!==it.lt||it.dirty)){upload(it);it.lt=v.currentTime;it.dirty=false}}
   gl.bindTexture(gl.TEXTURE_2D,it.tex);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.useProgram(med);
   const f=(n,v)=>gl.uniform1f(U(med,n),v),dk=pre+'Disp',dm=M[dk];
   const ro=k=>R.o[pre+k]||0;
@@ -506,36 +506,81 @@ function renderThumbs(pre){const el=TH[pre];if(!el)return;el.innerHTML='';const 
     if(it.thumb){const g=new Image();g.src=it.thumb;d.appendChild(g)}
     if(it.file.type.startsWith('video')){const v=document.createElement('i');v.textContent='▶';d.appendChild(v)}
     const x=document.createElement('b');x.textContent='×';d.appendChild(x);
-    d.onclick=ev=>{const s=SL[pre];if(ev.target===x){if(it.m&&it.m.pause)it.m.pause();L.splice(i,1);s.idx=Math.min(s.idx,Math.max(0,L.length-1));renderThumbs(pre);syncMedia(pre)}else{s.idx=i;thumbHL(pre,true)}};
+    d.onclick=ev=>{const s=SL[pre];if(ev.target===x){if(it.m&&it.m.pause)it.m.pause();cacheFree(it);L.splice(i,1);s.idx=Math.min(s.idx,Math.max(0,L.length-1));renderThumbs(pre);syncMedia(pre)}else{s.idx=i;thumbHL(pre,true)}};
     el.appendChild(d)});thumbLast[pre]=-1;thumbHL(pre)}
 function thumbHL(pre,f){const el=TH[pre],L=SL[pre].items;if(!el||!L.length)return;const i=SL[pre].idx%L.length;if(!f&&thumbLast[pre]===i)return;thumbLast[pre]=i;[...el.children].forEach((c,j)=>c.classList.toggle('on',j===i))}
 // ---------- video timing (beat step / tempo lock) ----------
-const VS={b:{pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null},m:{pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null}},VT={b:[0,0,1],m:[0,0,1]};
+const VS={b:{k:0,pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null},m:{k:0,pos:0,td:0,dir:1,t:0,rate:1,align:false,mode:0,it:null}},VT={b:[0,0,1],m:[0,0,1]};
+const CBUDGET=300e6;
+function cacheFree(it){const c=it.cache;if(!c)return;if(c.sv){try{c.sv.pause();c.sv.removeAttribute('src');c.sv.load()}catch(e){}c.sv=null}
+  (c.frames||[]).forEach(b=>b&&b.close&&b.close());it.cache=null;it.ck=-1;it.dirty=true}
+function cacheCtl(pre){const it=curItem(pre),v=vidOf(pre);if(!it||!v)return;
+  const on=P[pre+'vMode']===1&&P[pre+'vGlide']===0&&typeof createImageBitmap==='function'&&!!v.requestVideoFrameCallback,c=it.cache;
+  if(!on){if(c&&c.building)cacheFree(it);return}
+  const st=P[pre+'vStep']/P[pre+'vFps'],dur=v.duration,N=Math.max(1,Math.floor(dur/st)),key=st.toFixed(5)+'|'+dur.toFixed(3);
+  if(c&&c.key===key)return;if(c)cacheFree(it);
+  const ar=v.videoWidth/v.videoHeight;let w=Math.min(960,v.videoWidth),h=Math.round(w/ar);
+  while(N*w*h*4>CBUDGET&&w>320){w=Math.round(w*.85);h=Math.round(w/ar)}
+  if(N*w*h*4>CBUDGET||dur>240){it.cache={key,bad:true};return}
+  const cc=it.cache={key,frames:new Array(N),n:0,N,w,h,done:false,building:true,ok:new Uint8Array(N),pass:0};
+  const sv=cc.sv=Object.assign(document.createElement('video'),{src:it.url,muted:true,playsInline:true,preload:'auto'});
+  const cvs=document.createElement('canvas');cvs.width=w;cvs.height=h;const cx=cvs.getContext('2d');
+  let busy=0,need=[],ni=0,ended=false,rates=[2,1],tol=Math.min(.25,Math.max(.05,.3*st));
+  const fin=()=>{if(it.cache!==cc||busy>0||cc.done||(ni<need.length&&!ended))return;
+    const miss=need.filter(k=>!cc.ok[k]);
+    if(miss.length&&cc.pass<1&&!cc.dead){cc.pass++;run(miss);return}
+    if(miss.length&&!cc.seeking){cc.seeking=1;seekFill(miss);return}
+    let last=null;for(let k=0;k<N;k++){if(cc.frames[k])last=cc.frames[k];else if(last)cc.frames[k]=last}
+    for(let k=N-1;k>=0;k--){if(cc.frames[k])last=cc.frames[k];else cc.frames[k]=last}
+    cc.done=!!last;cc.building=false;try{sv.pause();sv.removeAttribute('src');sv.load()}catch(e){}cc.sv=null;it.ck=-1};
+  const grab=(k,good)=>{busy++;cx.drawImage(sv,0,0,w,h);createImageBitmap(cvs).then(bm=>{if(it.cache!==cc){bm.close();return}
+      if(cc.frames[k]&&!good){bm.close();return}if(cc.frames[k])cc.frames[k].close();cc.frames[k]=bm;if(good&&!cc.ok[k]){cc.ok[k]=1;cc.n++}}).catch(()=>{}).finally(()=>{busy--;fin()})};
+  const cb=(now,meta)=>{if(it.cache!==cc)return;const t=meta.mediaTime;
+    while(ni<need.length&&t>=need[ni]*st-.002){const k=need[ni++];grab(k,t-k*st<=tol)}
+    if(ni<need.length&&!ended)sv.requestVideoFrameCallback(cb);else fin()};
+  const seekFill=async miss=>{try{for(const k of miss){if(it.cache!==cc)return;sv.pause();
+      await new Promise(r=>{sv.addEventListener('seeked',r,{once:true});sv.currentTime=Math.min(k*st,Math.max(0,dur-.05))});
+      await Promise.race([new Promise(r=>sv.requestVideoFrameCallback(()=>r())),new Promise(r=>setTimeout(r,500))]);
+      cx.drawImage(sv,0,0,w,h);const bm=await createImageBitmap(cvs);if(it.cache!==cc){bm.close();return}
+      if(cc.frames[k])cc.frames[k].close();cc.frames[k]=bm;if(!cc.ok[k]){cc.ok[k]=1;cc.n++}}}catch(e){}
+    cc.seeking=2;fin()};
+  const run=list=>{need=list;ni=0;ended=false;sv.currentTime=0;sv.play().then(()=>{sv.playbackRate=rates[cc.pass]}).catch(()=>{cc.dead=1;fin()});sv.requestVideoFrameCallback(cb)};
+  sv.onended=()=>{ended=true;fin()};
+  sv.onerror=()=>{if(it.cache===cc){cc.building=false}};
+  run(Array.from({length:N},(_,k)=>k))}
+function cacheShow(pre,it){const c=it.cache;if(P[pre+'vMode']!==1||!c||!c.done||P[pre+'vGlide']>0){if(it.ck>=0){it.ck=-1;it.dirty=true}return false}
+  const k=OUT?VT[pre][3]:VS[pre].k,bm=c.frames[(((k|0)%c.N)+c.N)%c.N];if(!bm)return false;
+  if(it.ck!==k){upload(it,bm);it.ck=k}return true}
 const VST={b:'–',m:'–'},VQ={b:{t:0,d:0,tot:0,bad:0},m:{t:0,d:0,tot:0,bad:0}};
 function vStat(pre,it,v,mode,ms){const q=VQ[pre];
-  if(mode===1){const dv=P[pre+'vDiv'],iv=Math.round(bp*dv*1000),sk=Math.round(it.seekMs||0);
+  if(mode===1){const dv=P[pre+'vDiv'],iv=Math.round(bp*dv*1000),sk=Math.round(it.seekMs||0),cc=it.cache;
+    if(P[pre+'vGlide']>0){VST[pre]='Glide on – stepping by seeking (no frame cache)';return}
+    if(cc&&cc.building){VST[pre]='Caching frames… '+Math.round(100*cc.n/cc.N)+'%';return}
+    if(cc&&cc.done){VST[pre]='Cached · instant steps ('+cc.N+' frames)';return}
+    if(cc&&cc.bad&&!cc.key.startsWith('x')&&it.seekMs>iv*.8&&sk>120){VST[pre]='⚠ Too long to cache and slow seeks ('+sk+' ms)';return}
     VST[pre]=sk>iv*.8&&sk>120?'⚠ Slow seeks ('+sk+' ms) – clip needs more keyframes / lower resolution':'OK · seek '+sk+' ms';return}
   if(ms-q.t>1000&&v.getVideoPlaybackQuality){const c=v.getVideoPlaybackQuality(),dt=c.totalVideoFrames-q.tot,dd=c.droppedVideoFrames-q.d;q.t=ms;q.tot=c.totalVideoFrames;q.d=c.droppedVideoFrames;q.bad=dt>5&&dd/dt>.2?1:0}
   VST[pre]=q.bad?'⚠ Dropping frames – clip too heavy at '+v.playbackRate.toFixed(1)+'× speed':'OK · playing at '+v.playbackRate.toFixed(2)+'×'}
 const vidOf=pre=>{const it=curItem(pre);return it&&it.m&&it.m.tagName==='VIDEO'&&it.m.duration>0&&isFinite(it.m.duration)?it.m:null};
-function vStep(pre){const v=vidOf(pre);if(!v)return;const s=VS[pre],dur=v.duration,st=P[pre+'vStep']/P[pre+'vFps'],d=P[pre+'vDir'];let t=s.pos+(d===2?s.dir:(d===1?-1:1))*st;
-  if(d===2){if(t>=dur){t=Math.max(0,dur-st);s.dir=-1}else if(t<0){t=Math.min(dur,st);s.dir=1}}else t=((t%dur)+dur)%dur;s.pos=t}
+function vStep(pre){const v=vidOf(pre);if(!v)return;const s=VS[pre],st=P[pre+'vStep']/P[pre+'vFps'],N=Math.max(1,Math.floor(v.duration/st)),d=P[pre+'vDir'];let k=s.k+(d===2?s.dir:(d===1?-1:1));
+  if(d===2){if(k>=N){k=Math.max(0,N-2);s.dir=-1}else if(k<0){k=Math.min(N-1,1);s.dir=1}}else k=((k%N)+N)%N;s.k=k;s.pos=k*st}
 function vidCtl(pre,ms,dt){const s=VS[pre],it=curItem(pre),mode=P[pre+'vMode'],v=vidOf(pre);VT[pre]=[0,0,1];if(!v)return;
   const dur=v.duration,fps=P[pre+'vFps'];
-  if(mode!==s.mode||it!==s.it){if(mode===1){v.pause();s.pos=s.td=v.currentTime}else{v.playbackRate=1;if(mode===2){s.rate=1;s.align=true}}s.mode=mode;s.it=it}
+  if(mode!==s.mode||it!==s.it){if(mode===1){v.pause();const st0=P[pre+'vStep']/P[pre+'vFps'],N0=Math.max(1,Math.floor(dur/st0));s.k=Math.round(v.currentTime/st0)%N0;s.pos=s.td=s.k*st0}else{v.playbackRate=1;if(mode===2){s.rate=1;s.align=true}}s.mode=mode;s.it=it}
   if(mode===0){if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1;VST[pre]='Normal playback';return}
-  if(mode===1){if(!v.paused)v.pause();const dv=P[pre+'vDiv'];
+  if(mode===1){if(!v.paused)v.pause();const dv=P[pre+'vDiv'];{const st1=P[pre+'vStep']/fps,N1=Math.max(1,Math.floor(dur/st1));if(s.k>=N1)s.k=0;s.pos=s.k*st1}
     if(dv<1&&S.level>.02&&ms>=s.t){vStep(pre);const iv=bp*dv*1000;s.t+=iv;if(s.t<ms)s.t=ms+iv}
     const g=P[pre+'vGlide'];let tg=s.pos;
     if(g>0){if(Math.abs(s.pos-s.td)>dur/2)s.td=s.pos;s.td+=(s.pos-s.td)*(1-Math.exp(-dt*(30*(1-g)+1.5)));tg=s.td}else s.td=s.pos;
-    if(!v.seeking&&Math.abs(v.currentTime-tg)>.5/fps){it.st=performance.now();v.currentTime=tg}
-    VT[pre]=[1,tg,1];vStat(pre,it,v,1,ms);return}
+    const cc=it.cache,cached=cc&&(cc.done||cc.building)&&g===0;
+    if(!cached&&!v.seeking&&Math.abs(v.currentTime-tg)>.5/fps){it.st=performance.now();v.currentTime=tg}
+    VT[pre]=[1,tg,1,s.k];vStat(pre,it,v,1,ms);return}
   if(v.paused)v.play().catch(()=>{});
   const tr=clamp(dur/(P[pre+'vBeats']*bp),.0625,16);s.rate+=(tr-s.rate)*(1-Math.exp(-dt*3));
   if(Math.abs(v.playbackRate-s.rate)>.02)v.playbackRate=+s.rate.toFixed(2);VT[pre]=[2,v.currentTime,s.rate];vStat(pre,it,v,2,ms)}
 function vtApply(){for(const pre of['b','m']){const v=vidOf(pre),a=VT[pre];if(!v)continue;
   const it=curItem(pre),now=performance.now();
-  if(a[0]===1){if(!v.paused)v.pause();if(!v.seeking&&Math.abs(v.currentTime-a[1])>.02)v.currentTime=a[1]}
+  if(a[0]===1){if(!v.paused)v.pause();const cc=it&&it.cache;if(!(cc&&(cc.done||cc.building)&&P[pre+'vGlide']===0)&&!v.seeking&&Math.abs(v.currentTime-a[1])>.02)v.currentTime=a[1]}
   else if(a[0]===2){if(v.paused)v.play().catch(()=>{});if(Math.abs(v.playbackRate-a[2])>.02)v.playbackRate=+a[2].toFixed(2);if(!v.seeking&&Math.abs(v.currentTime-a[1])>.5&&now>(it.rs||0)){it.rs=now+1500;v.currentTime=a[1]}}
   else{if(v.paused)v.play().catch(()=>{});if(v.playbackRate!==1)v.playbackRate=1}}}
 function vidKick(){for(const pre of['b','m']){const v=vidOf(pre),mode=P[pre+'vMode'];if(!v)continue;const s=VS[pre];
@@ -610,6 +655,7 @@ function frame(ms){
     const kk=1-Math.exp(-dt*(P.rnd>0?1.5:3));const mapOn=P.rnd>0&&P.rndMap;if(!mapOn)R.src={};
     for(const k of RKS){const on=k[1]==='_'?mapOn:(RKB.has(k)?P.rnd>0&&P.rndBg:P.rnd>0),tg=on?(R.t[k]||0):0;R.o[k]=(R.o[k]||0)+(tg-(R.o[k]||0))*kk}}
   if(!OUT&&P.ssDiv>0&&P.ssDiv<1&&S.level>.02&&ms>=ssT){ssAdv();const iv=bp*P.ssDiv*1000;ssT+=iv;if(ssT<ms)ssT=ms+iv}
+  cacheCtl('b');cacheCtl('m');
   if(!OUT){vidCtl('b',ms,dt);vidCtl('m',ms,dt);thumbHL('b');thumbHL('m')}else vtApply();
   phase+=dt*Math.max(0,eff('pSpeed'));
   if(!OUT&&outOpen())outWin.postMessage({t:'f',S:{sub:S.sub,bass:S.bass,mid:S.mid,high:S.high,level:S.level,beat:S.beat,snare:S.snare},fft:fftRow,wv:wvRow,bi:SL.b.idx,bw,R:R.o,RS:R.src,vt:VT},'*');
