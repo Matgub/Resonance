@@ -26,7 +26,10 @@ border-radius:8px;backdrop-filter:blur(20px) saturate(1.3);background:var(--pane
 #pane .tp-txtv_i,#pane .tp-sldtxtv_t input,#pane .tp-lstv_t,#pane .tp-ckbv_w{font-family:var(--mono);font-size:10.5px;font-variant-numeric:tabular-nums}
 #tog{position:fixed;left:12px;bottom:10px;font:500 10px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--acc);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:6px 10px;cursor:pointer}
 #hint{position:fixed;left:92px;bottom:15px;font:400 10.5px var(--mono);color:var(--dim);transition:opacity 1s;pointer-events:none}
-body.out #pane,body.out #tog{display:none}body.out{cursor:none}
+body.out #pane,body.out #tog{display:none}body.out.hc{cursor:none}
+#blk{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:6}#tp{position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:7}
+#fpsc{position:fixed;left:10px;top:8px;font:500 11px var(--mono);color:var(--acc);background:rgba(0,0,0,.6);padding:2px 7px;border-radius:3px;z-index:8;display:none;pointer-events:none}
+#fxchip{position:fixed;left:10px;top:34px;font:600 10px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#fff;background:rgba(255,60,120,.75);padding:3px 8px;border-radius:3px;z-index:8;display:none;pointer-events:none}
 @media(max-width:600px){#pane{width:calc(100% - 24px);max-height:62%}#hint{display:none}}
 .thumbs{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px 6px}.thumbs .thn{font:500 10px var(--sans);color:var(--dim);padding:4px 2px}
 .th{position:relative;width:58px;height:38px;border:1px solid var(--line);border-radius:4px;overflow:hidden;cursor:pointer;opacity:.7;background:#05060a}
@@ -38,7 +41,7 @@ body.out #pane,body.out #tog{display:none}body.out{cursor:none}
 </style></head><body>
 <script>addEventListener("error",e=>{const h=document.getElementById("hint");if(h){h.style.opacity=1;h.style.color="#ff6fb0";h.textContent="Error: "+e.message}})</script>
 <canvas id="c"></canvas><div id="pane"></div>
-<button id="tog">Panel</button><div id="hint">H hide panel · F fullscreen · ← → set list · drop image, video or audio</div>
+<button id="tog">Panel</button><div id="hint">H hide panel · F fullscreen · B blackout · Z freeze · T test pattern · ← → set list · drop image, video or audio</div>
 <div id="drop">Drop image, video or audio</div>
 <input type="file" id="file" accept="image/*,video/*" hidden><input type="file" id="afile" accept="audio/*" hidden><input type="file" id="bfile" accept="image/*,video/*" multiple hidden><input type="file" id="pfile" accept=".json" hidden>
 <script type="module">
@@ -588,21 +591,89 @@ function vidKick(){for(const pre of['b','m']){const v=vidOf(pre),mode=P[pre+'vMo
   else if(mode===2&&s.align){v.currentTime=0;s.align=false}}}
 // ---------- output window ----------
 let outWin=null;const outOpen=()=>outWin&&!outWin.closed;
+const FX={black:false,freeze:false,test:false,fade:.5,scaleOut:1,scalePrev:1,fps:false,hideCur:true,awake:true,fs:true,disp:''},
+  FXP=['fade','scaleOut','scalePrev','fps','hideCur','awake','fs','disp'],FXS={disp:'Not scanned yet',prev:'–',out:'–'},AUTO={s:1,ref:60,good:0};
+try{const o=JSON.parse(localStorage.getItem('resonance.fx')||'{}');FXP.forEach(k=>{if(k in o)FX[k]=o[k]})}catch(e){}
+const saveFX=()=>{try{localStorage.setItem('resonance.fx',JSON.stringify(Object.fromEntries(FXP.map(k=>[k,FX[k]]))))}catch(e){}};
+const fxPub=()=>({black:FX.black,freeze:FX.freeze,test:FX.test,fade:FX.fade,scaleOut:FX.scaleOut,fps:FX.fps,hideCur:FX.hideCur,awake:FX.awake,fs:FX.fs});
+const fxHere=()=>OUT||!outOpen();
+const renderScale=()=>{const v=OUT?FX.scaleOut:FX.scalePrev;return v==='auto'?AUTO.s:+v};
+const blk=Object.assign(document.createElement('div'),{id:'blk'}),tp=Object.assign(document.createElement('canvas'),{id:'tp'}),
+  fpsEl=Object.assign(document.createElement('div'),{id:'fpsc'}),chip=Object.assign(document.createElement('div'),{id:'fxchip'});
+document.body.append(blk,tp,fpsEl,chip);
+let fxA=0,fxT=0,fxN=0,fxF=0,tpOn=false,wl=null,awakeSt=null,permFs=false;
+function drawTP(){const d=Math.min(devicePixelRatio,2),W=tp.width=Math.round(innerWidth*d),H=tp.height=Math.round(innerHeight*d),x=tp.getContext('2d');
+  x.fillStyle='#000';x.fillRect(0,0,W,H);const st=Math.round(H/9);x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=1;x.beginPath();
+  for(let i=Math.round(W/2)%st;i<=W;i+=st){x.moveTo(i+.5,0);x.lineTo(i+.5,H)}for(let j=Math.round(H/2)%st;j<=H;j+=st){x.moveTo(0,j+.5);x.lineTo(W,j+.5)}x.stroke();
+  x.strokeStyle='rgba(255,255,255,.55)';x.beginPath();x.moveTo(0,0);x.lineTo(W,H);x.moveTo(W,0);x.lineTo(0,H);x.moveTo(W/2,0);x.lineTo(W/2,H);x.moveTo(0,H/2);x.lineTo(W,H/2);x.stroke();
+  for(const r of[.12,.24,.36]){x.beginPath();x.arc(W/2,H/2,H*r*1.4,0,7);x.stroke()}
+  const cols=['#fff','#ff0','#0ff','#0f0','#f0f','#f00','#00f'],bw=W*.5/7;cols.forEach((c,i)=>{x.fillStyle=c;x.fillRect(W*.25+i*bw,H*.06,bw,H*.1)});
+  for(let i=0;i<16;i++){const g=Math.round(i*255/15);x.fillStyle=`rgb(${g},${g},${g})`;x.fillRect(W*.25+i*W*.5/16,H*.84,W*.5/16,H*.1)}
+  x.strokeStyle='#fff';x.lineWidth=Math.max(3,H/270);x.strokeRect(x.lineWidth/2,x.lineWidth/2,W-x.lineWidth,H-x.lineWidth);
+  x.setLineDash([H/90,H/90]);x.lineWidth=1;x.strokeRect(W*.05,H*.05,W*.9,H*.9);x.setLineDash([]);
+  const f=Math.round(H*.035);x.fillStyle='#fff';x.font=`600 ${f}px ui-monospace,Menlo,monospace`;x.textAlign='center';x.textBaseline='middle';
+  x.fillText('RESONANCE · '+(OUT?'OUTPUT':'PREVIEW')+' TEST PATTERN',W/2,H*.4);x.font=`500 ${Math.round(f*.7)}px ui-monospace,Menlo,monospace`;
+  x.fillText(`window ${innerWidth}×${innerHeight} px  ·  render ${W}×${H} px  ·  screen ${screen.width}×${screen.height} @${devicePixelRatio}x`,W/2,H*.47);
+  x.fillText('Outer border = screen edge (if cut off, switch the display to "Just Scan" / "Screen Fit")  ·  dashed = 90% safe area',W/2,H*.53);
+  x.textAlign='left';x.fillText('TOP-LEFT',W*.012,H*.025+f*.3);x.textAlign='right';x.fillText('TOP-RIGHT',W*.988,H*.025+f*.3);
+  x.textBaseline='bottom';x.textAlign='left';x.fillText('BOTTOM-LEFT',W*.012,H*.985);x.textAlign='right';x.fillText('BOTTOM-RIGHT',W*.988,H*.985)}
+addEventListener('resize',()=>{if(tpOn)drawTP()});
+function fxTick(ms){const dt=Math.min(.25,(ms-fxT)/1000||0);fxT=ms;
+  const tg=FX.black&&fxHere()?1:0;fxA+=Math.sign(tg-fxA)*Math.min(Math.abs(tg-fxA),FX.fade>0?dt/FX.fade:1);blk.style.opacity=fxA;
+  const t=FX.test&&fxHere();if(t!==tpOn){tpOn=t;tp.style.display=t?'block':'none';if(t)drawTP()}
+  if(OUT)document.body.classList.toggle('hc',FX.hideCur);
+  fxN++;if(ms-fxF>=1000){const fps=fxN*1000/(ms-fxF),sc=renderScale();fxN=0;fxF=ms;
+    const txt=Math.round(fps)+' fps · '+Math.round(sc*100)+'% · '+cv.width+'×'+cv.height;fpsEl.textContent=txt;
+    if(OUT){if(window.opener)opener.postMessage({t:'perf',fps,sc,w:cv.width,h:cv.height},'*')}else FXS.prev=txt+(outOpen()?'':'');
+    const auto=(OUT?FX.scaleOut:FX.scalePrev)==='auto';
+    if(auto&&!document.hidden&&!REC&&!FX.freeze&&fps>1){AUTO.ref=Math.max(AUTO.ref*.985,Math.min(144,fps));
+      if(fps<AUTO.ref*.85){AUTO.s=Math.max(.35,AUTO.s*.88);AUTO.good=0}else if(fps>=AUTO.ref*.96&&AUTO.s<1){if(++AUTO.good>=4){AUTO.s=Math.min(1,AUTO.s*1.08);AUTO.good=0}}else AUTO.good=0}}
+  fpsEl.style.display=FX.fps?'block':'none';
+  const on=[FX.black&&'Blackout',FX.freeze&&'Frozen',FX.test&&'Test pattern'].filter(Boolean);
+  if(!OUT&&on.length){chip.textContent=(outOpen()?'Output: ':'')+on.join(' · ');chip.style.display='block'}else chip.style.display='none'}
+function toggleFx(k){const m={b:'black',z:'freeze',t:'test'}[k];if(!m)return;FX[m]=!FX[m];refresh();sendState()}
+async function awakeSync(){const want=FX.awake&&(OUT||outOpen());
+  if(window.resonanceDisplays&&!OUT){if(want!==awakeSt){awakeSt=want;resonanceDisplays.awake(want)}return}
+  if(want&&!wl&&navigator.wakeLock&&document.visibilityState==='visible'){try{wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}catch(e){}}
+  else if(!want&&wl){try{wl.release()}catch(e){}wl=null}}
+setInterval(awakeSync,2000);
+// ---------- display selection ----------
+let DISP=[],dispB=null,scrDet=null;
+async function scanDisplays(){
+  FXS.disp='Scanning…';
+  try{
+    if(window.resonanceDisplays){const l=await resonanceDisplays.list();DISP=l.map(d=>({key:'e'+d.id,id:d.id,label:`${d.label||'Display'} · ${d.w}×${d.h}${d.primary?' (main)':''}${d.isMain?' · this window':''}`,x:d.x,y:d.y,w:d.w,h:d.h,isMain:d.isMain}))}
+    else if(window.getScreenDetails){scrDet=await getScreenDetails();DISP=scrDet.screens.map((c,i)=>{const cur=c===scrDet.currentScreen;return{key:'w'+(c.label||i)+'|'+c.left+','+c.top,label:`${c.label||'Display '+(i+1)} · ${c.width}×${c.height}${c.isPrimary?' (primary)':''}${cur?' · this window':''}`,x:c.left,y:c.top,w:c.width,h:c.height,isMain:cur}})}
+    else{DISP=[];FXS.disp="This browser can't list displays – open the output, drag it to the projector, press F";rebuildDisp();return}
+  }catch(e){DISP=[];FXS.disp='Permission to see displays was not given';rebuildDisp();return}
+  if(!DISP.find(d=>d.key===FX.disp)){const o=DISP.find(d=>!d.isMain)||DISP[0];FX.disp=o?o.key:''}
+  FXS.disp=DISP.length+(DISP.length===1?' display found – connect the projector, then scan again':' displays found');rebuildDisp()}
+function rebuildDisp(){if(dispB)dispB.dispose();const o={};DISP.forEach(d=>o[d.label]=d.key);if(!DISP.length)o[FX.disp?'(saved choice – press Scan displays)':'(press Scan displays first)']=FX.disp;
+  dispB=fOut.addBinding(FX,'disp',{label:'Output display',options:o,index:2});refresh()}
+if(window.resonanceDisplays)resonanceDisplays.onChange(()=>{if(!OUT)scanDisplays()});
 async function openOutput(){
+  const d=DISP.find(x=>x.key===FX.disp),url=location.href.split('#')[0].split('?')[0]+'?output=1';
+  if(window.resonanceDisplays&&!OUT){
+    const ok=d?await resonanceDisplays.prepare(d.id,!!FX.fs&&!d.isMain):await resonanceDisplays.prepare(null,false);
+    if(d&&d.isMain&&FX.fs)FXS.disp='Selected display is the one showing your controls – output opened in a window, not fullscreen';
+    outWin=window.open(url,'resonance-output','popup,width=1280,height=720');return}
   let feat='popup,width=1280,height=720';
-  try{if(window.getScreenDetails){const d=await getScreenDetails(),sc=d.screens.find(s=>!s.isPrimary)||d.screens[0];
+  if(d)feat=`popup,left=${d.x},top=${d.y},width=${d.w},height=${d.h}`;
+  else try{if(window.getScreenDetails){const dd=await getScreenDetails(),sc=dd.screens.find(s=>!s.isPrimary)||dd.screens[0];
     feat=`popup,left=${sc.availLeft},top=${sc.availTop},width=${sc.availWidth},height=${sc.availHeight}`}}catch(e){}
-  outWin=window.open(location.href.split('#')[0].split('?')[0]+'?output=1','resonance-output',feat);
-}
+  outWin=window.open(url,'resonance-output',feat);
+  if(d&&FX.fs)FXS.disp='Output opened on '+d.label.split(' · ')[0]+' – click it once and press F for fullscreen'}
 const minM=()=>{const o={};for(const k in M)o[k]={src:M[k].src,amt:M[k].amt,sm:M[k].sm};return o};
-function sendState(){if(outOpen())outWin.postMessage({t:'s',P:{...P},M:minM(),BG:{...BG.c}},'*')}
+function sendState(){if(outOpen())outWin.postMessage({t:'s',P:{...P},M:minM(),BG:{...BG.c},FX:fxPub()},'*')}
 function syncMedia(pre){if(!OUT&&outOpen())outWin.postMessage({t:'media',pre,files:SL[pre].items.map(i=>i.file)},'*')}
 addEventListener('message',e=>{const m=e.data;if(!m||!m.t)return;
   if(OUT){if(e.source!==window.opener)return;
     if(m.t==='f'){Object.assign(S,m.S);fftRow.set(m.fft);wvRow.set(m.wv);SL.b.idx=m.bi;if(m.bw)bw.set(m.bw);if(m.R)Object.assign(R.o,m.R);if(m.RS)R.src=m.RS;if(m.vt){VT.b=m.vt.b;VT.m=m.vt.m}}
-    else if(m.t==='s'){Object.assign(P,m.P);for(const k in m.M)Object.assign(M[k],m.M[k]);Object.assign(BG.c,m.BG)}
+    else if(m.t==='s'){Object.assign(P,m.P);for(const k in m.M)Object.assign(M[k],m.M[k]);Object.assign(BG.c,m.BG);if(m.FX)Object.assign(FX,m.FX)}
     else if(m.t==='media'){if(m.files.length)loadFiles(m.files,m.pre,false);else{SL[m.pre].items=[];SL[m.pre].idx=0}}}
-  else if(m.t==='hello'&&e.source===outWin){sendState();syncMedia('b');syncMedia('m')}});
+  else if(m.t==='hello'&&e.source===outWin){sendState();syncMedia('b');syncMedia('m')}
+  else if(m.t==='fxkey'&&e.source===outWin)toggleFx(m.k);
+  else if(m.t==='perf'&&e.source===outWin)FXS.out=Math.round(m.fps)+' fps · '+Math.round(m.sc*100)+'% · '+m.w+'×'+m.h});
 if(OUT&&window.opener)opener.postMessage({t:'hello'},'*');
 // ---------- render ----------
 const gradP=prog(QV,`precision mediump float;varying vec2 uv;uniform vec3 c1,c2;uniform float md,asp,pb;
@@ -645,9 +716,9 @@ function render(w,h,asp,t,dpr){
   gl.uniform1f(U(cpy,'dec'),1);gl.uniform1f(U(cpy,'zm'),1);gl.uniform1f(U(cpy,'rot'),0);drawQuad(cpy);
 }
 function frame(ms){
-  const t=ms/1000,dpr0=Math.min(devicePixelRatio,2);let dpr=dpr0,w=innerWidth*dpr0|0,h=innerHeight*dpr0|0;
+  const t=ms/1000,dpr0=Math.min(devicePixelRatio,2)*renderScale(),frozen=FX.freeze&&fxHere()&&!REC;let dpr=dpr0,w=Math.max(2,innerWidth*dpr0|0),h=Math.max(2,innerHeight*dpr0|0);
   if(REC){w=REC.w;h=REC.h;dpr=h/innerHeight;fitCanvas()}
-  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  if(!frozen&&(cv.width!==w||cv.height!==h)){cv.width=w;cv.height=h}
   const asp=w/h;if(!OUT)analyse(ms);
   for(const k in M){const m=M[k],sm=clamp(m.sm+(R.o['z_'+k]||0),0,.95);m.cur+=(S[R.src[k]||m.src]-m.cur)*(1-sm)}
   const dt=Math.min(.05,(ms-lastT)/1000);lastT=ms;
@@ -661,8 +732,8 @@ function frame(ms){
   if(!OUT&&outOpen())outWin.postMessage({t:'f',S:{sub:S.sub,bass:S.bass,mid:S.mid,high:S.high,level:S.level,beat:S.beat,snare:S.snare},fft:fftRow,wv:wvRow,bi:SL.b.idx,bw,R:R.o,RS:R.src,vt:VT},'*');
   pushSpec();
   if(!OUT&&!REC&&P.pausePrev&&outOpen()){gl.viewport(0,0,w,h);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)}
-  else render(w,h,asp,t,dpr);
-  updLabels();if(REC){REC.x.drawImage(cv,0,0,REC.w,REC.h);if(curLabels())drawLabels(REC.x,REC.w,REC.h)}
+  else if(!frozen)render(w,h,asp,t,dpr);
+  updLabels();fxTick(ms);if(REC){REC.x.drawImage(cv,0,0,REC.w,REC.h);if(curLabels())drawLabels(REC.x,REC.w,REC.h)}
   requestAnimationFrame(frame);
 }
 let busy=false;const VUPD=[];const refresh=()=>{busy=true;try{pane.refresh();VUPD.forEach(f=>f())}finally{busy=false}};
@@ -746,9 +817,22 @@ fSrc.addButton({title:'Enable / rescan inputs'}).on('click',()=>buildDevices(tru
 fSrc.addButton({title:'Capture tab audio (Chrome / Edge)'}).on('click',useTab);
 fSrc.addButton({title:'Play an audio file'}).on('click',()=>$('afile').click());
 const fOut=A.addFolder({title:'Project / output'});
+fOut.addButton({title:'Scan displays'}).on('click',scanDisplays);
+fOut.addBinding(FXS,'disp',{readonly:true,label:'Displays',interval:500,multiline:true,rows:2});
+rebuildDisp();
 fOut.addButton({title:'Open output window'}).on('click',openOutput);
 fOut.addButton({title:'Close output window'}).on('click',()=>{if(outOpen())outWin.close();outWin=null});
+fOut.addBinding(FX,'fs',{label:'Fullscreen on open'});
 fOut.addBinding(P,'pausePrev',{label:'Pause preview here'});
+const fLive=fOut.addFolder({title:'Live controls'});
+fLive.addBinding(FX,'black',{label:'Blackout (B)'});fLive.addBinding(FX,'freeze',{label:'Freeze (Z)'});fLive.addBinding(FX,'test',{label:'Test pattern (T)'});
+fLive.addBinding(FX,'fade',{label:'Blackout fade',options:{Cut:0,'0.25 s':.25,'0.5 s':.5,'1 s':1,'2 s':2,'4 s':4}});
+const fQ=fOut.addFolder({title:'Output quality',expanded:false}),SCO={'Auto (keeps frame rate)':'auto','100%':1,'75%':.75,'50%':.5,'35%':.35};
+fQ.addBinding(FX,'scaleOut',{label:'Output scale',options:SCO});fQ.addBinding(FX,'scalePrev',{label:'Preview scale',options:SCO});
+fQ.addBinding(FX,'fps',{label:'Show FPS on screen'});
+fQ.addBinding(FXS,'prev',{readonly:true,label:'Preview',interval:500});fQ.addBinding(FXS,'out',{readonly:true,label:'Output',interval:500});
+if(window.resonanceDisplays&&!OUT)scanDisplays();
+fQ.addBinding(FX,'awake',{label:'Keep screen awake'});fQ.addBinding(FX,'hideCur',{label:'Hide cursor (output)'});
 const fAn=A.addFolder({title:'Analysis'});
 fAn.addBinding(P,'agc',{label:'Auto gain'});fAn.addBinding(P,'gain',{label:'Manual gain',min:.5,max:8});
 fAn.addBinding(P,'curve',{label:'Contrast',min:.5,max:3});fAn.addBinding(P,'react',{label:'Reactivity',min:0,max:4});
@@ -867,15 +951,16 @@ addEventListener('drop',e=>{e.preventDefault();$('drop').style.display='none';co
   if(au)useFile(au);const mf=fs.filter(f=>/^(image|video)/.test(f.type));if(mf.length)loadFiles(mf,'b',true)});
 const fs=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 addEventListener('dblclick',e=>{if(OUT||e.target===cv)fs()});
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&'bzt'.includes(e.key.toLowerCase())&&e.key.length===1){if(OUT){if(window.opener)opener.postMessage({t:'fxkey',k:e.key.toLowerCase()},'*')}else toggleFx(e.key.toLowerCase())}
   if(e.key==='h'&&!OUT)$('pane').style.display=$('pane').style.display==='none'?'':'none';
   if(e.key==='f')fs();
   if(!OUT&&e.key==='ArrowRight')go(cur+1);if(!OUT&&e.key==='ArrowLeft')go(cur-1)});
 setTimeout(()=>$('hint').style.opacity=0,8000);
 document.addEventListener('click',()=>ac&&ac.resume());
 $('tog').onclick=()=>{$('pane').style.display=$('pane').style.display==='none'?'':'none'};
-pane.on('change',()=>sendState());setInterval(sendState,500);
-window.RES={VST,M,useInput,useFile,bw,R,RC,recStart,recStop,snapshot,applySnapshot,lib,go,getSlots:()=>slots,setSlots:s=>{slots=s;buildSet()},onKick,fftRow,wvRow,P,GROUPS,sel,buildVar,applyField,SL,loadFiles,pane,S,openOutput};
+pane.on('change',()=>{sendState();saveFX()});setInterval(sendState,500);
+window.RES={FX,FXS,AUTO,DISP:()=>DISP,scanDisplays,fxTick,VST,M,useInput,useFile,bw,R,RC,recStart,recStop,snapshot,applySnapshot,lib,go,getSlots:()=>slots,setSlots:s=>{slots=s;buildSet()},onKick,fftRow,wvRow,P,GROUPS,sel,buildVar,applyField,SL,loadFiles,pane,S,openOutput};
 requestAnimationFrame(frame);
 
 </script></body></html>
