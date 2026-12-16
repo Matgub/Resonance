@@ -29,6 +29,7 @@ border-radius:8px;backdrop-filter:blur(20px) saturate(1.3);background:var(--pane
 body.out #pane,body.out #tog{display:none}body.out.hc{cursor:none}
 #blk{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:6}#tp{position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:7}
 #fpsc{position:fixed;left:10px;top:8px;font:500 11px var(--mono);color:var(--acc);background:rgba(0,0,0,.6);padding:2px 7px;border-radius:3px;z-index:8;display:none;pointer-events:none}
+#fsh{position:fixed;left:50%;bottom:7%;transform:translateX(-50%);font:600 13px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#fff;background:rgba(0,0,0,.72);border:1px solid var(--acc);padding:10px 20px;border-radius:6px;z-index:9;display:none;pointer-events:none;white-space:nowrap}
 #fxchip{position:fixed;left:10px;top:34px;font:600 10px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#fff;background:rgba(255,60,120,.75);padding:3px 8px;border-radius:3px;z-index:8;display:none;pointer-events:none}
 @media(max-width:600px){#pane{width:calc(100% - 24px);max-height:62%}#hint{display:none}}
 .thumbs{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px 6px}.thumbs .thn{font:500 10px var(--sans);color:var(--dim);padding:4px 2px}
@@ -600,7 +601,8 @@ const fxHere=()=>OUT||!outOpen();
 const renderScale=()=>{const v=OUT?FX.scaleOut:FX.scalePrev;return v==='auto'?AUTO.s:+v};
 const blk=Object.assign(document.createElement('div'),{id:'blk'}),tp=Object.assign(document.createElement('canvas'),{id:'tp'}),
   fpsEl=Object.assign(document.createElement('div'),{id:'fpsc'}),chip=Object.assign(document.createElement('div'),{id:'fxchip'});
-document.body.append(blk,tp,fpsEl,chip);
+const fsh=Object.assign(document.createElement('div'),{id:'fsh',textContent:'Click anywhere for fullscreen'});
+document.body.append(blk,tp,fpsEl,chip,fsh);
 let fxA=0,fxT=0,fxN=0,fxF=0,tpOn=false,wl=null,awakeSt=null,permFs=false;
 function drawTP(){const d=Math.min(devicePixelRatio,2),W=tp.width=Math.round(innerWidth*d),H=tp.height=Math.round(innerHeight*d),x=tp.getContext('2d');
   x.fillStyle='#000';x.fillRect(0,0,W,H);const st=Math.round(H/9);x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=1;x.beginPath();
@@ -621,7 +623,8 @@ addEventListener('resize',()=>{if(tpOn)drawTP()});
 function fxTick(ms){const dt=Math.min(.25,(ms-fxT)/1000||0);fxT=ms;
   const tg=FX.black&&fxHere()?1:0;fxA+=Math.sign(tg-fxA)*Math.min(Math.abs(tg-fxA),FX.fade>0?dt/FX.fade:1);blk.style.opacity=fxA;
   const t=FX.test&&fxHere();if(t!==tpOn){tpOn=t;tp.style.display=t?'block':'none';if(t)drawTP()}
-  if(OUT)document.body.classList.toggle('hc',FX.hideCur);
+  if(OUT){document.body.classList.toggle('hc',FX.hideCur);
+    fsh.style.display=FX.fs&&!document.fullscreenElement&&(innerWidth<screen.width-2||innerHeight<screen.height-2)?'block':'none'}
   fxN++;if(ms-fxF>=1000){const fps=fxN*1000/(ms-fxF),sc=renderScale();fxN=0;fxF=ms;
     const txt=Math.round(fps)+' fps · '+Math.round(sc*100)+'% · '+cv.width+'×'+cv.height;fpsEl.textContent=txt;
     if(OUT){if(window.opener)opener.postMessage({t:'perf',fps,sc,w:cv.width,h:cv.height},'*')}else FXS.prev=txt+(outOpen()?'':'');
@@ -662,7 +665,7 @@ async function openOutput(){
   else try{if(window.getScreenDetails){const dd=await getScreenDetails(),sc=dd.screens.find(s=>!s.isPrimary)||dd.screens[0];
     feat=`popup,left=${sc.availLeft},top=${sc.availTop},width=${sc.availWidth},height=${sc.availHeight}`}}catch(e){}
   outWin=window.open(url,'resonance-output',feat);
-  if(d&&FX.fs)FXS.disp='Output opened on '+d.label.split(' · ')[0]+' – click it once and press F for fullscreen'}
+  if(d&&FX.fs)FXS.disp='Output opened on '+d.label.split(' · ')[0]+' – click once on the projector screen to go fullscreen (browsers require this click)'}
 const minM=()=>{const o={};for(const k in M)o[k]={src:M[k].src,amt:M[k].amt,sm:M[k].sm};return o};
 function sendState(){if(outOpen())outWin.postMessage({t:'s',P:{...P},M:minM(),BG:{...BG.c},FX:fxPub()},'*')}
 function syncMedia(pre){if(!OUT&&outOpen())outWin.postMessage({t:'media',pre,files:SL[pre].items.map(i=>i.file)},'*')}
@@ -949,8 +952,10 @@ addEventListener('dragover',e=>{e.preventDefault();$('drop').style.display='grid
 addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').style.display='none'});
 addEventListener('drop',e=>{e.preventDefault();$('drop').style.display='none';const fs=[...e.dataTransfer.files],au=fs.find(f=>f.type.startsWith('audio'));
   if(au)useFile(au);const mf=fs.filter(f=>/^(image|video)/.test(f.type));if(mf.length)loadFiles(mf,'b',true)});
-const fs=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
-addEventListener('dblclick',e=>{if(OUT||e.target===cv)fs()});
+let fsAt=0;
+const fs=()=>{if(document.fullscreenElement)return document.exitFullscreen();fsAt=performance.now();return document.documentElement.requestFullscreen().catch(()=>{})};
+addEventListener('dblclick',e=>{if(performance.now()-fsAt<800)return;if(OUT||e.target===cv)fs()});
+if(OUT)addEventListener('pointerdown',()=>{if(FX.fs&&!document.fullscreenElement)fs()});
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
   if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&'bzt'.includes(e.key.toLowerCase())&&e.key.length===1){if(OUT){if(window.opener)opener.postMessage({t:'fxkey',k:e.key.toLowerCase()},'*')}else toggleFx(e.key.toLowerCase())}
   if(e.key==='h'&&!OUT)$('pane').style.display=$('pane').style.display==='none'?'':'none';

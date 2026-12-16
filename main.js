@@ -28,7 +28,10 @@ ipcMain.handle('power:block', (_e, on) => {
 
 app.whenReady().then(async () => {
   if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone');
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media'));
+  // microphone/audio inputs, going fullscreen (F key / click on the output window), and listing displays
+  const allowed = ['media', 'fullscreen', 'window-management'];
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.includes(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.includes(perm));
   const win = new BrowserWindow({
     width: 1440, height: 900, backgroundColor: '#000000',
     titleBarStyle: 'hiddenInset', autoHideMenuBar: true,
